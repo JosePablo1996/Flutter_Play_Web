@@ -1,9 +1,18 @@
+// src/App.tsx
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme, PageTransition } from './context/ThemeContext';
 import { NotificationProvider, useNotification } from './context/NotificationContext';
+// ✅ IMPORTACIÓN CORREGIDA
+import GoalsContext from './context/GoalsContext';
 import { AnimatePresence } from 'framer-motion';
+
+// ✅ NUEVOS: Importar componentes y hook de gestión de sesiones
+import { ActiveSessionWarning } from './components/Security/ActiveSessionWarning';
+import { SessionTimeoutWarning } from './components/Security/SessionTimeoutWarning';
+import { useSessionTimeout } from './hooks/useSessionTimeout';
+
 import Header from './components/Layout/Header';
 import LeftMenu from './components/Layout/LeftMenu';
 import ToastContainer from './components/UI/ToastContainer';
@@ -21,6 +30,7 @@ import CategoriesPage from './pages/CategoriesPage';
 import StatsPage from './pages/StatsPage';
 import CalendarPage from './pages/CalendarPage';
 import BudgetsPage from './pages/BudgetsPage';
+import GoalsPage from './pages/GoalsPage';
 import SettingsPage from './pages/SettingsPage';
 import SecurityPage from './pages/SecurityPage';
 import AccessHistoryPage from './pages/AccessHistoryPage';
@@ -30,11 +40,70 @@ import DeveloperPage from './pages/DeveloperPage';
 import { TwoFactorSetupPage } from './pages/TwoFactorSetup';
 import './index.css';
 
+// ============================================
+// ✅ NUEVOS COMPONENTES AUXILIARES
+// ============================================
+
+/**
+ * SessionTimeoutManager
+ * 
+ * Monta el hook useSessionTimeout() que:
+ * - Detecta actividad del usuario (mouse, teclado, scroll)
+ * - Actualiza la actividad en el backend
+ * - Verifica el timeout cada 60 segundos
+ * - Muestra el modal de advertencia cuando quedan < 2 minutos
+ * - Cierra sesión automáticamente si expira
+ * 
+ * Este componente no renderiza nada visible (return null),
+ * solo activa el hook cuando el usuario está autenticado.
+ */
+const SessionTimeoutManager: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  
+  // Solo montar el hook si está autenticado
+  // (el hook internamente maneja el estado)
+  if (!isAuthenticated) return null;
+  
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useSessionTimeout();
+  
+  return null;
+};
+
+/**
+ * ActiveSessionManager
+ * 
+ * Maneja el modal <ActiveSessionWarning /> que:
+ * - Se muestra cuando hay > 1 sesión activa
+ * - Permite revocar sesiones remotas
+ * - Se conecta con el estado showActiveSessionWarning del AuthContext
+ */
+const ActiveSessionManager: React.FC = () => {
+  const { 
+    isAuthenticated, 
+    showActiveSessionWarning, 
+    closeActiveSessionWarning 
+  } = useAuth();
+  
+  // Solo renderizar si está autenticado
+  if (!isAuthenticated) return null;
+  
+  return (
+    <ActiveSessionWarning
+      initialOpen={showActiveSessionWarning}
+      onClose={closeActiveSessionWarning}
+    />
+  );
+};
+
+// ============================================
+// COMPONENTES DE RUTAS
+// ============================================
+
 // Componente para rutas protegidas
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
 
-  // Mostrar splash screen mientras carga la autenticación
   if (loading) {
     return <SplashPage minimumDisplayTime={1500} />;
   }
@@ -50,7 +119,6 @@ const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
 
-  // Mostrar splash screen mientras carga la autenticación
   if (loading) {
     return <SplashPage minimumDisplayTime={1500} />;
   }
@@ -66,7 +134,6 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 const NotificationAwareLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { notifications, removeNotification } = useNotification();
   
-  // Convertir Notification[] a ToastProps[]
   const toasts: ToastProps[] = notifications.map((notification) => ({
     id: notification.id,
     type: notification.type,
@@ -107,6 +174,7 @@ const MainLayout: React.FC = () => {
                 <Route path="/stats" element={<StatsPage />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/budgets" element={<BudgetsPage />} />
+                <Route path="/goals" element={<GoalsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/security" element={<SecurityPage />} />
                 <Route path="/access-history" element={<AccessHistoryPage />} />
@@ -146,7 +214,7 @@ const MainLayout: React.FC = () => {
   );
 };
 
-// Layout para páginas públicas (login, register, etc.)
+// Layout para páginas públicas
 const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <NotificationAwareLayout>
@@ -159,7 +227,6 @@ const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 const AppContent: React.FC = () => {
   const [showInitialSplash, setShowInitialSplash] = useState(true);
 
-  // Mostrar splash screen al inicio de la aplicación
   useEffect(() => {
     const timer = setTimeout(() => {
       setShowInitialSplash(false);
@@ -207,13 +274,26 @@ const AppContent: React.FC = () => {
   );
 };
 
+// ============================================
+// APP PRINCIPAL
+// ============================================
+
 function App() {
   return (
     <Router>
       <AuthProvider>
         <ThemeProvider>
           <NotificationProvider>
-            <AppContent />
+            {/* ✅ USAR GoalsContext.Provider correctamente */}
+            <GoalsContext.Provider>
+              {/* ✅ NUEVOS: Gestión de sesiones (antes del contenido) */}
+              <SessionTimeoutManager />
+              <ActiveSessionManager />
+              <SessionTimeoutWarning />
+              
+              {/* Contenido principal */}
+              <AppContent />
+            </GoalsContext.Provider>
           </NotificationProvider>
         </ThemeProvider>
       </AuthProvider>

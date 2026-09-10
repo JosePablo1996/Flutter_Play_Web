@@ -1,6 +1,8 @@
+// src/context/AuthContext.tsx
 import React, { createContext, useState, useContext, useEffect, useCallback, type ReactNode } from 'react';
 import { authApi } from '../services/api';
 import { twoFactorService } from '../services/twoFactorService';
+import sessionService from '../services/sessionService';
 import type { User, LoginCredentials, RegisterData, AuthResponse } from '../types';
 
 // Extender el tipo User para incluir el email
@@ -23,6 +25,7 @@ interface LoginResult {
   user?: ExtendedUser;
 }
 
+// ✅ NUEVO: Interfaz ampliada con verificación de sesiones
 interface AuthContextType {
   user: ExtendedUser | null;
   loading: boolean;
@@ -34,6 +37,12 @@ interface AuthContextType {
   twoFactorState: TwoFactorState;
   clearTwoFactorState: () => void;
   refreshUser: () => Promise<void>;
+  
+  // ✅ NUEVOS: Estado y funciones de sesiones activas
+  showActiveSessionWarning: boolean;
+  setShowActiveSessionWarning: (show: boolean) => void;
+  checkActiveSessions: () => Promise<boolean>;
+  closeActiveSessionWarning: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -46,6 +55,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     tempToken: null,
     email: null,
   });
+
+  // ✅ NUEVO: Estado para el modal de sesión activa
+  const [showActiveSessionWarning, setShowActiveSessionWarning] = useState(false);
+
+  // ============================================
+  // CARGAR USUARIO
+  // ============================================
 
   const loadUser = useCallback(async () => {
     try {
@@ -103,6 +119,61 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, []);
 
+  // ============================================
+  // ✅ NUEVO: VERIFICAR SESIONES ACTIVAS
+  // ============================================
+
+  /**
+   * Verifica si hay múltiples sesiones activas.
+   * 
+   * Como el backend implementa Single Session (solo 1 sesión activa),
+   * normalmente solo debería haber 1 sesión. Sin embargo, verificamos
+   * para detectar casos edge como:
+   * - Sesiones antiguas que no se revocaron correctamente
+   * - Bugs en el backend
+   * - Intentos de acceso desde múltiples dispositivos
+   * 
+   * @returns true si hay múltiples sesiones (y se muestra el warning)
+   */
+  const checkActiveSessions = useCallback(async (): Promise<boolean> => {
+    try {
+      console.log('🔍 [AuthContext] Verificando sesiones activas...');
+      
+      const activeSessions = await sessionService.getActiveSessions();
+      
+      console.log(`✅ [AuthContext] Sesiones activas: ${activeSessions.length}`);
+      
+      // ✅ Si hay más de 1 sesión activa, mostrar warning
+      if (activeSessions.length > 1) {
+        console.log('⚠️ [AuthContext] Múltiples sesiones detectadas');
+        
+        // Esperar un poco antes de mostrar el modal para que la UI se estabilice
+        setTimeout(() => {
+          setShowActiveSessionWarning(true);
+        }, 1500);
+        
+        return true;
+      }
+      
+      return false;
+    } catch (error) {
+      console.error('❌ [AuthContext] Error verificando sesiones:', error);
+      // En caso de error, NO mostrar el warning (fail-safe)
+      return false;
+    }
+  }, []);
+
+  /**
+   * Cierra el modal de advertencia de sesión activa.
+   */
+  const closeActiveSessionWarning = useCallback(() => {
+    setShowActiveSessionWarning(false);
+  }, []);
+
+  // ============================================
+  // LOGIN
+  // ============================================
+
   const login = useCallback(async (credentials: LoginCredentials): Promise<LoginResult> => {
     try {
       const response = await authApi.login(credentials);
@@ -148,6 +219,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           tempToken: null,
           email: null,
         });
+        
+        // ✅ NUEVO: Verificar sesiones activas después del login
+        // (con un pequeño delay para que el token esté guardado)
+        setTimeout(() => {
+          checkActiveSessions();
+        }, 500);
       }
       
       return { requires2FA: false };
@@ -155,7 +232,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       console.error('Login error:', error);
       throw error;
     }
-  }, []);
+  }, [checkActiveSessions]);
+
+  // ============================================
+  // VERIFICAR 2FA
+  // ============================================
 
   const verify2FA = useCallback(async (code: string, tempToken: string): Promise<void> => {
     try {
@@ -182,6 +263,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           tempToken: null,
           email: null,
         });
+        
+        // ✅ NUEVO: Verificar sesiones activas después del login 2FA
+        setTimeout(() => {
+          checkActiveSessions();
+        }, 500);
       } else {
         throw new Error('Respuesta inválida del servidor');
       }
@@ -189,7 +275,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       console.error('2FA verification error:', error);
       throw error;
     }
-  }, []);
+  }, [checkActiveSessions]);
+
+  // ============================================
+  // REGISTRO
+  // ============================================
 
   const register = useCallback(async (data: RegisterData): Promise<void> => {
     const response = await authApi.register(data);
@@ -205,8 +295,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
       
       setUser(authData.user as ExtendedUser);
+      
+      // ✅ NUEVO: Verificar sesiones activas después del registro
+      // (en caso de que sea una sesión huérfana)
+      setTimeout(() => {
+        checkActiveSessions();
+      }, 500);
     }
-  }, []);
+  }, [checkActiveSessions]);
+
+  // ============================================
+  // LOGOUT
+  // ============================================
 
   const logout = useCallback((): void => {
     localStorage.removeItem('token');
@@ -221,7 +321,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       tempToken: null,
       email: null,
     });
+    
+    // ✅ NUEVO: Cerrar el warning al hacer logout
+    setShowActiveSessionWarning(false);
   }, []);
+
+  // ============================================
+  // LIMPIAR ESTADO 2FA
+  // ============================================
 
   const clearTwoFactorState = useCallback((): void => {
     setTwoFactorState({
@@ -230,6 +337,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       email: null,
     });
   }, []);
+
+  // ============================================
+  // VALOR DEL CONTEXTO
+  // ============================================
 
   const value = {
     user,
@@ -242,6 +353,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     twoFactorState,
     clearTwoFactorState,
     refreshUser,
+    
+    // ✅ NUEVOS: Estado de sesiones activas
+    showActiveSessionWarning,
+    setShowActiveSessionWarning,
+    checkActiveSessions,
+    closeActiveSessionWarning,
   };
 
   return (

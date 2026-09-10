@@ -1,3 +1,4 @@
+// src/pages/SecurityPage.tsx
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -8,12 +9,12 @@ import { twoFactorService } from '../services/twoFactorService';
 import { webauthnService } from '../services/webauthnService';
 import { sessionService, type Session, type LoginHistory, type SecurityChange, type SecurityStats } from '../services/sessionService';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Shield, 
-  Lock, 
-  Globe, 
-  History, 
-  AlertTriangle, 
+import {
+  Shield,
+  Lock,
+  Globe,
+  History,
+  AlertTriangle,
   ArrowLeft,
   LogOut
 } from 'lucide-react';
@@ -27,6 +28,9 @@ import {
   DangerTab
 } from './Security';
 
+// ✅ NUEVO: Importar modal de sesión activa
+import { ActiveSessionWarning } from '../components/Security/ActiveSessionWarning';
+
 // ============================================
 // COMPONENTE PRINCIPAL
 // ============================================
@@ -34,72 +38,79 @@ import {
 const SecurityPage: React.FC = () => {
   const navigate = useNavigate();
   const { logout } = useAuth();
+
+  // ✅ NUEVO: Leer estado del AuthContext
+  const {
+    showActiveSessionWarning,
+    closeActiveSessionWarning,
+  } = useAuth();
+
   const { colors } = useTheme();
   const { showSuccess, showError, showWarning, showInfo } = useNotification();
   const {
     notifySessionRevoked,
     notifyAllSessionsRevoked
   } = useNotifications();
-  
+
   // ✅ DETECTAR ENTORNO: Solo mostrar Passkey en desarrollo
   const isDevelopment = import.meta.env.DEV;
-  
+
   // ============================================
   // ESTADOS
   // ============================================
-  
+
   // UI
   const [activeTab, setActiveTab] = useState<string>('general');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [showRevokeAllConfirm, setShowRevokeAllConfirm] = useState(false);
-  
+
   // Autenticación
   const [isPasskeyEnabled, setIsPasskeyEnabled] = useState(false);
   const [is2FAEnabled, setIs2FAEnabled] = useState(false);
   const [, setIsLoading2FA] = useState(true);
   const [, setIsLoadingPasskey] = useState(true);
-  
+
   // Sesiones
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [revokingSession, setRevokingSession] = useState<string | null>(null);
   const [revokingAll, setRevokingAll] = useState(false);
   const [errorSessions, setErrorSessions] = useState<string | null>(null);
-  
+
   // Historiales
   const [loginHistory, setLoginHistory] = useState<LoginHistory[]>([]);
   const [securityChanges, setSecurityChanges] = useState<SecurityChange[]>([]);
   const [securityStats, setSecurityStats] = useState<SecurityStats | null>(null);
   const [loadingLoginHistory, setLoadingLoginHistory] = useState(false);
   const [loadingSecurityChanges, setLoadingSecurityChanges] = useState(false);
-  
+
   // Paginación
   const [loginHistoryLimit, setLoginHistoryLimit] = useState(10);
   const [securityChangesLimit, setSecurityChangesLimit] = useState(10);
   const [hasMoreLoginHistory, setHasMoreLoginHistory] = useState(true);
   const [hasMoreSecurityChanges, setHasMoreSecurityChanges] = useState(true);
-  
+
   // ============================================
   // CÁLCULOS DE SEGURIDAD
   // ============================================
-  
+
   const calculateSecurityScore = useCallback(() => {
     let score = 40; // Base
-    
+
     if (is2FAEnabled) score += 30;
     if (isPasskeyEnabled) score += 20;
     // Alertas por correo siempre activadas por ahora
     score += 10;
-    
+
     console.log(`🔐 [SecurityPage] Score calculado: ${score} (2FA: ${is2FAEnabled}, Passkey: ${isPasskeyEnabled})`);
-    
+
     return Math.min(score, 100);
   }, [is2FAEnabled, isPasskeyEnabled]);
-  
+
   const securityScore = calculateSecurityScore();
-  
+
   const getLastLogin = useCallback(() => {
     if (securityStats?.last_login?.date) {
       return new Date(securityStats.last_login.date).toLocaleString();
@@ -109,11 +120,11 @@ const SecurityPage: React.FC = () => {
     }
     return 'No disponible';
   }, [securityStats, loginHistory]);
-  
+
   // ============================================
   // FUNCIONES DE CARGA DE DATOS
   // ============================================
-  
+
   const loadSessions = useCallback(async () => {
     setLoadingSessions(true);
     setErrorSessions(null);
@@ -128,7 +139,7 @@ const SecurityPage: React.FC = () => {
       setLoadingSessions(false);
     }
   }, [showError]);
-  
+
   const loadLoginHistory = useCallback(async () => {
     setLoadingLoginHistory(true);
     try {
@@ -142,7 +153,7 @@ const SecurityPage: React.FC = () => {
       setLoadingLoginHistory(false);
     }
   }, [loginHistoryLimit, showError]);
-  
+
   const loadMoreLoginHistory = useCallback(async () => {
     const newLimit = loginHistoryLimit + 10;
     setLoginHistoryLimit(newLimit);
@@ -158,7 +169,7 @@ const SecurityPage: React.FC = () => {
       setLoadingLoginHistory(false);
     }
   }, [loginHistoryLimit, showError]);
-  
+
   const loadSecurityChanges = useCallback(async () => {
     setLoadingSecurityChanges(true);
     try {
@@ -172,7 +183,7 @@ const SecurityPage: React.FC = () => {
       setLoadingSecurityChanges(false);
     }
   }, [securityChangesLimit, showError]);
-  
+
   const loadMoreSecurityChanges = useCallback(async () => {
     const newLimit = securityChangesLimit + 10;
     setSecurityChangesLimit(newLimit);
@@ -188,7 +199,7 @@ const SecurityPage: React.FC = () => {
       setLoadingSecurityChanges(false);
     }
   }, [securityChangesLimit, showError]);
-  
+
   const loadSecurityStats = useCallback(async () => {
     try {
       const data = await sessionService.getSecurityStats();
@@ -198,11 +209,11 @@ const SecurityPage: React.FC = () => {
       console.error('Error loading security stats:', error);
     }
   }, []);
-  
+
   // ============================================
   // FUNCIONES DE CARGA Y SINCRONIZACIÓN DE 2FA Y PASSKEY
   // ============================================
-  
+
   const load2FAStatus = useCallback(async () => {
     try {
       setIsLoading2FA(true);
@@ -216,7 +227,7 @@ const SecurityPage: React.FC = () => {
       setIsLoading2FA(false);
     }
   }, []);
-  
+
   const loadPasskeyStatus = useCallback(async () => {
     try {
       setIsLoadingPasskey(true);
@@ -230,22 +241,22 @@ const SecurityPage: React.FC = () => {
       setIsLoadingPasskey(false);
     }
   }, []);
-  
+
   const refresh2FAStatus = useCallback(async () => {
     await load2FAStatus();
   }, [load2FAStatus]);
-  
+
   const refreshPasskeyStatus = useCallback(async () => {
     await loadPasskeyStatus();
   }, [loadPasskeyStatus]);
-  
+
   // ============================================
   // FUNCIONES DE ACCIONES
   // ============================================
-  
+
   const handleRevokeSession = useCallback(async (sessionId: string) => {
     if (!window.confirm('¿Cerrar sesión en este dispositivo?')) return;
-    
+
     setRevokingSession(sessionId);
     try {
       const session = sessions.find(s => s.id === sessionId);
@@ -262,26 +273,26 @@ const SecurityPage: React.FC = () => {
       setRevokingSession(null);
     }
   }, [sessions, loadSessions, notifySessionRevoked, showSuccess, showError]);
-  
+
   const handleRevokeAllSessions = useCallback(async () => {
     console.log('🔴 [SecurityPage] Abriendo modal de confirmación');
     setShowRevokeAllConfirm(true);
   }, []);
-  
+
   const executeRevokeAllSessions = useCallback(async () => {
     console.log('✅ Usuario confirmó, procediendo a cerrar sesiones...');
     setShowRevokeAllConfirm(false);
     setRevokingAll(true);
-    
+
     try {
       console.log('🔴 Llamando a sessionService.revokeAllSessions()...');
       const result = await sessionService.revokeAllSessions();
       console.log('✅ Respuesta del servicio:', result);
-      
+
       const sessionsCount = sessions.length;
       notifyAllSessionsRevoked(sessionsCount);
       showWarning('Sesiones cerradas', `Se han cerrado ${sessionsCount} sesiones activas. Serás redirigido al login.`);
-      
+
       console.log('🔴 Redirigiendo al login en 2 segundos...');
       setTimeout(() => {
         logout();
@@ -296,7 +307,7 @@ const SecurityPage: React.FC = () => {
       setRevokingAll(false);
     }
   }, [sessions.length, notifyAllSessionsRevoked, showWarning, showError, logout, navigate]);
-  
+
   const handleLogout = useCallback(async () => {
     setIsLoggingOut(true);
     await logout();
@@ -305,34 +316,48 @@ const SecurityPage: React.FC = () => {
     setShowLogoutModal(false);
     showInfo('Sesión cerrada', 'Has cerrado sesión correctamente');
   }, [logout, navigate, showInfo]);
-  
+
   const handleDeleteAccount = useCallback(() => {
     alert('Función en desarrollo. Próximamente disponible.');
     setShowDeleteAccountModal(false);
   }, []);
-  
+
   const handleNavigateTo2FA = useCallback(() => {
     console.log('🔐 [SecurityPage] Navegando a /two-factor');
     navigate('/two-factor');
   }, [navigate]);
-  
+
   // Manejar cambio de estado de 2FA desde el AuthTab
   const handle2FAStatusChange = useCallback((enabled: boolean) => {
     console.log('🔄 [SecurityPage] Estado 2FA actualizado desde AuthTab:', enabled);
     setIs2FAEnabled(enabled);
     loadSecurityStats();
   }, [loadSecurityStats]);
-  
+
   // Manejar cambio de estado de Passkey desde el AuthTab
   const handlePasskeyStatusChange = useCallback((enabled: boolean) => {
     console.log('🔄 [SecurityPage] Estado Passkey actualizado:', enabled);
     setIsPasskeyEnabled(enabled);
   }, []);
-  
+
+  // ============================================
+  // ✅ NUEVO: CALLBACK PARA REVOCAR SESIONES DESDE EL MODAL
+  // ============================================
+
+  const handleActiveSessionRevokeSuccess = useCallback(() => {
+    console.log('✅ [SecurityPage] Sesiones revocadas desde el modal');
+    // Recargar la lista de sesiones
+    loadSessions();
+    // Cerrar el modal
+    closeActiveSessionWarning();
+    // Notificar éxito
+    showSuccess('Sesiones cerradas', 'Se cerraron las sesiones en otros dispositivos');
+  }, [loadSessions, closeActiveSessionWarning, showSuccess]);
+
   // ============================================
   // EFECTO PARA CARGAR DATOS INICIALES Y ESCUCHAR EVENTOS
   // ============================================
-  
+
   // Cargar datos iniciales
   useEffect(() => {
     const loadInitialData = async () => {
@@ -345,42 +370,42 @@ const SecurityPage: React.FC = () => {
         loadSecurityStats()
       ]);
     };
-    
+
     loadInitialData();
   }, [load2FAStatus, loadPasskeyStatus, loadSessions, loadLoginHistory, loadSecurityChanges, loadSecurityStats]);
-  
+
   // Escuchar evento personalizado para cambios en 2FA
   useEffect(() => {
     const handle2FAChange = () => {
       console.log('🔄 [SecurityPage] Evento 2FA detectado, refrescando estado...');
       refresh2FAStatus();
     };
-    
+
     window.addEventListener('2fa-status-changed', handle2FAChange);
-    
+
     return () => {
       window.removeEventListener('2fa-status-changed', handle2FAChange);
     };
   }, [refresh2FAStatus]);
-  
+
   // Escuchar evento personalizado para cambios en Passkey
   useEffect(() => {
     const handlePasskeyChange = () => {
       console.log('🔄 [SecurityPage] Evento Passkey detectado, refrescando estado...');
       refreshPasskeyStatus();
     };
-    
+
     window.addEventListener('passkey-status-changed', handlePasskeyChange);
-    
+
     return () => {
       window.removeEventListener('passkey-status-changed', handlePasskeyChange);
     };
   }, [refreshPasskeyStatus]);
-  
+
   // ============================================
   // CONFIGURACIÓN DE PESTAÑAS
   // ============================================
-  
+
   const tabs: TabItem[] = [
     { id: 'general', label: 'General', icon: <Shield className="w-4 h-4" /> },
     { id: 'auth', label: 'Autenticación', icon: <Lock className="w-4 h-4" /> },
@@ -389,11 +414,11 @@ const SecurityPage: React.FC = () => {
     { id: 'security-changes', label: 'Cambios de seguridad', icon: <AlertTriangle className="w-4 h-4" /> },
     { id: 'danger', label: 'Peligro', icon: <AlertTriangle className="w-4 h-4" /> }
   ];
-  
+
   // ============================================
   // RENDERIZADO
   // ============================================
-  
+
   const renderActiveTab = () => {
     switch (activeTab) {
       case 'general':
@@ -404,7 +429,6 @@ const SecurityPage: React.FC = () => {
             is2FAEnabled={is2FAEnabled}
             lastLogin={getLastLogin()}
             isPasskeyEnabled={isPasskeyEnabled}
-            // ✅ NO pasar isDevelopment - no es necesario
           />
         );
       case 'auth':
@@ -416,7 +440,7 @@ const SecurityPage: React.FC = () => {
             onNavigateTo2FA={handleNavigateTo2FA}
             on2FAStatusChange={handle2FAStatusChange}
             onPasskeyStatusChange={handlePasskeyStatusChange}
-            isDevelopment={isDevelopment}  // ✅ PASAR LA VARIABLE DE ENTORNO
+            isDevelopment={isDevelopment}
           />
         );
       case 'sessions':
@@ -462,10 +486,10 @@ const SecurityPage: React.FC = () => {
         return null;
     }
   };
-  
+
   // Calcular si hay sesión actual para mostrar mensaje
   const hasCurrentSession = sessions.some(s => s.is_current);
-  
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -492,7 +516,7 @@ const SecurityPage: React.FC = () => {
             </div>
           </div>
         </div>
-        
+
         {/* Navegación de pestañas - Centrada */}
         <div className="sticky top-[73px] z-10 flex justify-center" style={{ backgroundColor: colors.background }}>
           <div className="w-full max-w-2xl">
@@ -503,7 +527,7 @@ const SecurityPage: React.FC = () => {
             />
           </div>
         </div>
-        
+
         {/* Contenido de la pestaña activa */}
         <div className="flex justify-center">
           <div className="w-full max-w-4xl">
@@ -521,14 +545,23 @@ const SecurityPage: React.FC = () => {
           </div>
         </div>
       </div>
-      
+
+      {/* ============================================ */}
+      {/* ✅ NUEVO: MODAL DE SESIÓN ACTIVA EN OTRO DISPOSITIVO */}
+      {/* ============================================ */}
+      <ActiveSessionWarning
+        initialOpen={showActiveSessionWarning}
+        onClose={closeActiveSessionWarning}
+        onRevokeSuccess={handleActiveSessionRevokeSuccess}
+      />
+
       {/* Modal de confirmación para cerrar todas las sesiones */}
       <AnimatePresence>
         {showRevokeAllConfirm && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div 
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm" 
-              onClick={() => setShowRevokeAllConfirm(false)} 
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setShowRevokeAllConfirm(false)}
             />
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
@@ -576,14 +609,14 @@ const SecurityPage: React.FC = () => {
           </div>
         )}
       </AnimatePresence>
-      
+
       {/* Modal de confirmación de cierre de sesión */}
       <AnimatePresence>
         {showLogoutModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div 
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm" 
-              onClick={() => setShowLogoutModal(false)} 
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setShowLogoutModal(false)}
             />
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
@@ -624,14 +657,14 @@ const SecurityPage: React.FC = () => {
           </div>
         )}
       </AnimatePresence>
-      
+
       {/* Modal de confirmación de eliminación de cuenta */}
       <AnimatePresence>
         {showDeleteAccountModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div 
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm" 
-              onClick={() => setShowDeleteAccountModal(false)} 
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setShowDeleteAccountModal(false)}
             />
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}

@@ -1,3 +1,4 @@
+// src/components/UI/NeonInput.tsx
 import React, { useState } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -17,6 +18,14 @@ interface NeonInputProps {
   success?: boolean;
   helperText?: string;
   autoFocus?: boolean;
+  /** ✅ NUEVO: Atributo step para inputs numéricos (permite decimales) */
+  step?: string | number;
+  /** ✅ NUEVO: Valor mínimo */
+  min?: string | number;
+  /** ✅ NUEVO: Valor máximo */
+  max?: string | number;
+  /** ✅ NUEVO: Clase CSS adicional */
+  className?: string;
 }
 
 export const NeonInput: React.FC<NeonInputProps> = ({
@@ -32,7 +41,11 @@ export const NeonInput: React.FC<NeonInputProps> = ({
   disabled = false,
   success = false,
   helperText,
-  autoFocus = false
+  autoFocus = false,
+  step,
+  min,
+  max,
+  className = '',
 }) => {
   const { colors } = useTheme();
   const [showPassword, setShowPassword] = useState(false);
@@ -64,7 +77,7 @@ export const NeonInput: React.FC<NeonInputProps> = ({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="w-full"
+      className={`w-full ${className}`}
     >
       <label 
         htmlFor={name}
@@ -95,6 +108,9 @@ export const NeonInput: React.FC<NeonInputProps> = ({
           placeholder={placeholder}
           disabled={disabled}
           autoFocus={autoFocus}
+          step={step}
+          min={min}
+          max={max}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
           className={`
