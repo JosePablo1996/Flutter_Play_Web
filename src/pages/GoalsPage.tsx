@@ -55,14 +55,11 @@ const GoalsPage: React.FC = () => {
   const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'completed' | 'archived'>('all');
   const [priorityFilter, setPriorityFilter] = useState<PriorityLevel | 'all'>('all');
   const [showStats, setShowStats] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // ============================================
   // FUNCIONES DE MANEJO
   // ============================================
   
-
   const handleGoalSelect = useCallback((goal: SavingGoal) => {
     setSelectedGoal(goal);
     setShowGoalDetail(true);
@@ -278,7 +275,7 @@ const GoalsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* ✅ NUEVO - Resumen de progreso rediseñado */}
+        {/* Resumen de progreso rediseñado */}
         <div className="mb-6 p-6 rounded-2xl backdrop-blur-sm relative overflow-hidden" 
           style={{ 
             backgroundColor: `${colors.surface}cc`, 
@@ -320,7 +317,7 @@ const GoalsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Tarjetas de métricas con iconos - NUEVO DISEÑO */}
+            {/* Tarjetas de métricas con iconos */}
             <div className="grid grid-cols-3 gap-4">
               {/* Ahorrado */}
               <div className="rounded-xl p-4 text-center transition-all duration-300 hover:scale-[1.02] group" 
@@ -424,7 +421,7 @@ const GoalsPage: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Filtros - ✅ SIN botón de refrescar */}
+        {/* Filtros */}
         {renderFilterBar()}
 
         {/* Lista de metas */}

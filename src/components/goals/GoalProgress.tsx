@@ -72,8 +72,6 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
   const [isDepositing, setIsDepositing] = useState(false);
   const [showProjection, setShowProjection] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [, setShowDeleteConfirm] = useState(false);
 
   const progress = goal.progress_percentage || 0;
   const remaining = goal.remaining_amount || 0;
@@ -181,11 +179,10 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
   }, [goal, depositToGoal, showSuccess, showError, onDepositSuccess]);
 
   // ============================================
-  // ✅ MANEJO DE ELIMINACIÓN (CORREGIDO)
+  // MANEJO DE ELIMINACIÓN
   // ============================================
   
   const handleDelete = useCallback(async () => {
-    // ✅ Usar window.confirm (simple y efectivo)
     const confirmed = window.confirm(`¿Estás seguro de que quieres eliminar la meta "${goal.name}"? Esta acción no se puede deshacer.`);
     
     if (!confirmed) return;
@@ -196,7 +193,6 @@ export const GoalProgress: React.FC<GoalProgressProps> = ({
       if (success) {
         showSuccess('Meta eliminada', `"${goal.name}" ha sido eliminada correctamente`);
         if (onDelete) onDelete();
-        // Recargar la página para actualizar la lista
         setTimeout(() => {
           window.location.reload();
         }, 500);
