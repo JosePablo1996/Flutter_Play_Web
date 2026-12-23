@@ -1,10 +1,11 @@
+// src/services/api.ts
 import axios from 'axios';
 
 // ============================================
 // CONFIGURACIÓN DE API
 // ============================================
 
-// ✅ URL de la API en Render (producción)
+// ✅ URL de la API en Render (producción) o localhost (desarrollo)
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://flutter-play-api.onrender.com';
 
 // ============================================
@@ -18,13 +19,28 @@ const api = axios.create({
   },
 });
 
-// Interceptor para agregar el token a todas las peticiones
+// ============================================
+// ✅ INTERCEPTOR DE REQUEST
+// ============================================
+
 api.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('auth_token');
+    // ✅ FIX v3.3.1: Elimina el slash final de la URL para evitar 307 Redirects
+    // Backend ahora tiene redirect_slashes=False → mejor latencia
+    if (config.url && config.url.endsWith('/') && config.url !== '/') {
+      config.url = config.url.slice(0, -1);
+    }
+
+    // Agregar token a todas las peticiones
+    const token =
+      localStorage.getItem('token') ||
+      localStorage.getItem('access_token') ||
+      localStorage.getItem('auth_token');
+
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
     return config;
   },
   (error) => {
@@ -32,18 +48,22 @@ api.interceptors.request.use(
   }
 );
 
-// Interceptor para manejar errores de autenticación
+// ============================================
+// ✅ INTERCEPTOR DE RESPONSE
+// ============================================
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
       // Solo limpiar si no es una petición de login o registro
-      const isAuthEndpoint = error.config?.url?.includes('/auth/login') ||
-                             error.config?.url?.includes('/auth/register') ||
-                             error.config?.url?.includes('/auth/login-otp-request') ||
-                             error.config?.url?.includes('/auth/login-with-otp') ||
-                             error.config?.url?.includes('/auth/2fa/verify-login');
-      
+      const isAuthEndpoint =
+        error.config?.url?.includes('/auth/login') ||
+        error.config?.url?.includes('/auth/register') ||
+        error.config?.url?.includes('/auth/login-otp-request') ||
+        error.config?.url?.includes('/auth/login-with-otp') ||
+        error.config?.url?.includes('/auth/2fa/verify-login');
+
       if (!isAuthEndpoint) {
         console.warn('⚠️ Sesión expirada, redirigiendo al login...');
         localStorage.removeItem('token');
@@ -65,7 +85,7 @@ api.interceptors.response.use(
 export const authApi = {
   login: (credentials: { email: string; password: string }) =>
     api.post('/auth/login', credentials),
-  
+
   register: (userData: {
     email: string;
     password: string;
@@ -73,21 +93,28 @@ export const authApi = {
     student_id?: string;
     university?: string;
   }) => api.post('/auth/register', userData),
-  
+
   getMe: () => api.get('/auth/me'),
-  
+
   logout: () => api.post('/auth/logout'),
-  
-  requestOTP: (email: string) => api.post('/auth/request-otp', null, { params: { email } }),
-  
-  verifyOTP: (email: string, otpCode: string) => 
+
+  requestOTP: (email: string) =>
+    api.post('/auth/request-otp', null, { params: { email } }),
+
+  verifyOTP: (email: string, otpCode: string) =>
     api.post('/auth/verify-otp', null, { params: { email, otp_code: otpCode } }),
-  
+
   resetPasswordWithOTP: (resetToken: string, newPassword: string) =>
-    api.post('/auth/reset-password-with-otp', null, { params: { reset_token: resetToken, new_password: newPassword } }),
-  
+    api.post('/auth/reset-password-with-otp', null, {
+      params: { reset_token: resetToken, new_password: newPassword },
+    }),
+
+  // ✅ v3.0: cambio-password ahora usa body (no query)
   changePassword: (currentPassword: string, newPassword: string) =>
-    api.post('/auth/change-password', null, { params: { current_password: currentPassword, new_password: newPassword } }),
+    api.post('/auth/change-password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
 };
 
 // ============================================
@@ -150,9 +177,13 @@ export const expensesApi = {
   getAll: () => api.get<Expense[]>('/expenses'),
   getById: (id: string) => api.get<Expense>(`/expenses/${id}`),
   create: (data: ExpenseCreate) => api.post<Expense>('/expenses', data),
-  update: (id: string, data: ExpenseUpdate) => api.put<Expense>(`/expenses/${id}`, data),
+  update: (id: string, data: ExpenseUpdate) =>
+    api.put<Expense>(`/expenses/${id}`, data),
   delete: (id: string) => api.delete(`/expenses/${id}`),
-  getStats: () => api.get<{ total: number; count: number; average: number }>('/expenses/stats'),
+  getStats: () =>
+    api.get<{ total: number; count: number; average: number }>(
+      '/expenses/stats'
+    ),
 };
 
 // ============================================
@@ -186,7 +217,8 @@ export const categoriesApi = {
   getAll: () => api.get<Category[]>('/categories'),
   getById: (id: string) => api.get<Category>(`/categories/${id}`),
   create: (data: CategoryCreate) => api.post<Category>('/categories', data),
-  update: (id: string, data: CategoryUpdate) => api.put<Category>(`/categories/${id}`, data),
+  update: (id: string, data: CategoryUpdate) =>
+    api.put<Category>(`/categories/${id}`, data),
   delete: (id: string) => api.delete(`/categories/${id}`),
 };
 
@@ -227,7 +259,8 @@ export const budgetsApi = {
   getAll: () => api.get<Budget[]>('/budgets'),
   getSummary: () => api.get<BudgetWithSpent[]>('/budgets/summary'),
   create: (data: BudgetCreate) => api.post<Budget>('/budgets', data),
-  update: (category: string, data: BudgetUpdate) => api.put<Budget>(`/budgets/${category}`, data),
+  update: (category: string, data: BudgetUpdate) =>
+    api.put<Budget>(`/budgets/${category}`, data),
   delete: (category: string) => api.delete(`/budgets/${category}`),
 };
 
@@ -246,10 +279,63 @@ export interface AdminUser {
 
 export const adminApi = {
   getAllUsers: () => api.get<AdminUser[]>('/admin/users'),
-  updateUserRole: (userId: string, role: 'user' | 'admin') => 
+  updateUserRole: (userId: string, role: 'user' | 'admin') =>
     api.put(`/admin/users/${userId}/role`, { role }),
   deleteUser: (userId: string) => api.delete(`/admin/users/${userId}`),
   getSystemStats: () => api.get('/admin/stats'),
+};
+
+// ============================================
+// SERVICIOS DE DASHBOARD (NUEVO v3.3.0)
+// ============================================
+
+export interface DashboardResponse {
+  user: {
+    id: string;
+    full_name?: string;
+    email: string;
+    avatar_url?: string;
+    currency: string;
+    monthly_budget: number;
+  };
+  budget: {
+    total_budget: number;
+    total_spent: number;
+    remaining: number;
+    percentage: number;
+    status_color: 'green' | 'yellow' | 'red';
+  };
+  goals: {
+    active_count: number;
+    next_goal?: {
+      id: string;
+      name: string;
+      progress_percentage: number;
+      remaining_amount: number;
+      is_completed: boolean;
+    } | null;
+  };
+  recent_expenses: Array<{
+    id: string;
+    name: string;
+    amount: number;
+    category: string;
+    date: string;
+  }>;
+  session: {
+    timeout_minutes: number;
+    minutes_remaining: number;
+    show_warning: boolean;
+    device_name: string;
+  };
+}
+
+export const dashboardApi = {
+  /**
+   * Obtiene todos los datos de la pantalla home en una sola llamada.
+   * Reemplaza 6 llamadas HTTP individuales.
+   */
+  get: () => api.get<DashboardResponse>('/dashboard'),
 };
 
 // ============================================
@@ -267,6 +353,7 @@ export interface AuthResponse {
     role?: string;
   };
   refresh_token?: string;
+  expires_in?: number;
   requires_2fa?: boolean;
   temp_token?: string;
   message?: string;
@@ -282,6 +369,7 @@ export interface TwoFactorVerifyResponse {
   success: boolean;
   access_token: string;
   refresh_token?: string;
+  expires_in?: number;
   user: {
     id: string;
     email: string;

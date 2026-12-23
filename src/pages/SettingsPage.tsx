@@ -2,12 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { profileApi } from '../services/api';
 import { NeonButton } from '../components/UI/NeonButton';
+import LogoutModal from '../components/UI/LogoutModal';
 import UserProfileCard from '../components/Settings/UserProfileCard';
 import ColorThemeModal from '../components/Settings/ColorThemeModal';
 import PasskeySection from '../components/Security/PasskeySection';
 import { TwoFactorSetupPage } from './TwoFactorSetup';
 import { twoFactorService } from '../services/twoFactorService';
+import type { User as UserType } from '../types';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Moon,
@@ -32,48 +35,84 @@ import {
 } from 'lucide-react';
 
 // ============================================
+// PALETA POR SECCIÓN
+// ============================================
+
+const SECTION_ACCENTS = {
+  appearance: '#8B5CF6',
+  notifications: '#F59E0B',
+  security: '#10B981',
+  about: '#0EA5E9',
+  developer: '#EC4899',
+} as const;
+
+type ExtendedUser = UserType & {
+  email_verified?: boolean;
+  is_verified?: boolean;
+};
+
+// ============================================
 // COMPONENTES AUXILIARES CON LIQUID GLASS
 // ============================================
 
 interface SettingsSectionProps {
   title: string;
   icon: React.ReactNode;
+  accentColor: string;
   children: React.ReactNode;
 }
 
-const SettingsSection: React.FC<SettingsSectionProps> = ({ title, icon, children }) => {
+const SettingsSection: React.FC<SettingsSectionProps> = ({
+  title,
+  icon,
+  accentColor,
+  children,
+}) => {
   const { colors } = useTheme();
-  
+
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 20 }}
+    <motion.section
+      initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className="mb-6 px-4"
+      transition={{ duration: 0.25 }}
+      className="mb-4 px-4"
     >
-      <div className="flex items-center gap-2 mb-3">
-        <div 
-          className="w-1 h-5 rounded-full"
-          style={{ background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})` }}
+      <div className="flex items-center gap-2 mb-2 px-1">
+        <span
+          className="w-2 h-2 rounded-full shrink-0"
+          style={{ backgroundColor: accentColor }}
         />
-        <span className="text-xs tracking-wider" style={{ color: colors.textSecondary }}>
+        <span
+          className="flex items-center justify-center"
+          style={{ color: accentColor }}
+        >
           {icon}
         </span>
-        <span className="text-xs tracking-wider font-semibold" style={{ color: colors.textSecondary }}>
+        <h2
+          className="text-[11px] tracking-wider font-bold uppercase"
+          style={{ color: accentColor }}
+        >
           {title}
-        </span>
+        </h2>
+        <div
+          className="flex-1 h-px ml-1"
+          style={{
+            background: `linear-gradient(90deg, ${accentColor}45, transparent)`,
+          }}
+        />
       </div>
-      <div 
-        className="rounded-2xl overflow-hidden transition-all duration-300 backdrop-blur-xl"
-        style={{ 
-          background: `linear-gradient(135deg, ${colors.surface}cc, ${colors.surface}99)`,
-          border: `1px solid ${colors.border}`,
-          boxShadow: `0 8px 32px rgba(0, 0, 0, 0.1)`
+
+      <div
+        className="rounded-2xl overflow-hidden transition-all duration-300 backdrop-blur-xl divide-y"
+        style={{
+          background: `linear-gradient(135deg, ${colors.surface}e0, ${colors.surface}b8)`,
+          border: `1px solid ${accentColor}30`,
+          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)',
         }}
       >
         {children}
       </div>
-    </motion.div>
+    </motion.section>
   );
 };
 
@@ -81,6 +120,7 @@ interface SettingsItemProps {
   icon: React.ReactNode;
   title: string;
   subtitle: string;
+  accentColor?: string;
   children?: React.ReactNode;
   onClick?: () => void;
   showArrow?: boolean;
@@ -93,6 +133,7 @@ const SettingsItem: React.FC<SettingsItemProps> = ({
   icon,
   title,
   subtitle,
+  accentColor,
   children,
   onClick,
   showArrow = true,
@@ -101,33 +142,50 @@ const SettingsItem: React.FC<SettingsItemProps> = ({
   danger = false,
 }) => {
   const { colors } = useTheme();
-  
+  const tone = danger ? colors.error : accentColor || colors.primary;
+
   return (
     <>
       <motion.div
-        whileHover={{ backgroundColor: `${colors.primary}08` }}
+        whileHover={onClick ? { backgroundColor: `${tone}0d` } : undefined}
         onClick={onClick}
-        className={`flex items-center gap-3 px-4 py-3 cursor-pointer transition-all duration-300 ${
-          expandable && isExpanded ? 'border-b' : ''
-        } ${expandable ? 'active:scale-[0.99]' : ''}`}
-        style={{ borderColor: colors.border }}
+        className={`flex items-center gap-3 px-4 py-2.5 transition-colors duration-200 ${
+          onClick ? 'cursor-pointer' : ''
+        } ${expandable && isExpanded ? 'border-b' : ''}`}
+        style={{ borderColor: `${colors.border}80` }}
       >
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300" style={{ backgroundColor: `${colors.primary}15` }}>
+        <div
+          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border"
+          style={{
+            backgroundColor: `${tone}1a`,
+            borderColor: `${tone}35`,
+          }}
+        >
           {icon}
         </div>
-        <div className="flex-1">
-          <p className={`font-medium text-sm ${danger ? 'text-red-500' : ''}`} style={{ color: danger ? colors.error : colors.text }}>
+        <div className="flex-1 min-w-0">
+          <p
+            className="font-medium text-sm truncate"
+            style={{ color: danger ? colors.error : colors.text }}
+          >
             {title}
           </p>
-          <p className="text-xs mt-0.5" style={{ color: colors.textSecondary }}>
+          <p
+            className="text-xs truncate"
+            style={{ color: colors.textSecondary }}
+          >
             {subtitle}
           </p>
         </div>
         {children}
         {showArrow && !children && !danger && onClick && (
-          <ChevronRight className="w-4 h-4" style={{ color: colors.textSecondary }} />
+          <ChevronRight
+            className="w-4 h-4 shrink-0"
+            style={{ color: colors.textSecondary }}
+          />
         )}
       </motion.div>
+
       {expandable && isExpanded && children && (
         <motion.div
           initial={{ opacity: 0, height: 0 }}
@@ -135,7 +193,7 @@ const SettingsItem: React.FC<SettingsItemProps> = ({
           exit={{ opacity: 0, height: 0 }}
           transition={{ duration: 0.2 }}
           className="border-b last:border-b-0"
-          style={{ borderColor: colors.border }}
+          style={{ borderColor: `${colors.border}80` }}
         >
           {children}
         </motion.div>
@@ -146,20 +204,30 @@ const SettingsItem: React.FC<SettingsItemProps> = ({
 
 interface SwitchToggleProps {
   value: boolean;
+  accentColor?: string;
   onToggle: (value: boolean) => void;
 }
 
-const SwitchToggle: React.FC<SwitchToggleProps> = ({ value, onToggle }) => {
+const SwitchToggle: React.FC<SwitchToggleProps> = ({
+  value,
+  accentColor,
+  onToggle,
+}) => {
   const { colors } = useTheme();
-  
+  const activeColor = accentColor || colors.primary;
+
   return (
     <motion.button
+      type="button"
       whileTap={{ scale: 0.95 }}
-      onClick={() => onToggle(!value)}
-      className="w-12 h-6 rounded-full transition-all duration-300"
-      style={{ 
-        backgroundColor: value ? colors.primary : 'rgba(255, 255, 255, 0.2)',
-        boxShadow: value ? `0 0 10px ${colors.primary}40` : 'none'
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(!value);
+      }}
+      className="w-12 h-6 rounded-full transition-all duration-300 shrink-0"
+      style={{
+        backgroundColor: value ? activeColor : 'rgba(148, 163, 184, 0.35)',
+        boxShadow: value ? `0 0 10px ${activeColor}4d` : 'none',
       }}
       aria-label={value ? 'Desactivar' : 'Activar'}
       title={value ? 'Desactivar' : 'Activar'}
@@ -175,26 +243,48 @@ const SwitchToggle: React.FC<SwitchToggleProps> = ({ value, onToggle }) => {
 
 interface ThemeToggleProps {
   isDark: boolean;
+  accentColor?: string;
   onToggle: () => void;
 }
 
-const ThemeToggle: React.FC<ThemeToggleProps> = ({ isDark, onToggle }) => {
+const ThemeToggle: React.FC<ThemeToggleProps> = ({
+  isDark,
+  accentColor,
+  onToggle,
+}) => {
   const { colors } = useTheme();
-  
+  const tone = accentColor || colors.primary;
+
   return (
     <button
-      onClick={onToggle}
-      className="w-20 h-9 rounded-full relative overflow-hidden hover:scale-105 active:scale-95 transition-transform duration-300"
-      style={{ backgroundColor: `${colors.primary}20` }}
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      className="w-20 h-9 rounded-full relative overflow-hidden hover:scale-105 active:scale-95 transition-transform duration-300 shrink-0 border"
+      style={{
+        backgroundColor: `${tone}22`,
+        borderColor: `${tone}45`,
+      }}
       aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
       title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
     >
       <div
-        className={`absolute top-0.5 w-8 h-8 rounded-full bg-gradient-to-br transition-all duration-300 flex items-center justify-center ${
-          isDark ? 'translate-x-10 from-neon-purple to-neon-blue' : 'translate-x-0.5 from-amber-500 to-orange-500'
+        className={`absolute top-0.5 w-8 h-8 rounded-full transition-all duration-300 flex items-center justify-center ${
+          isDark ? 'translate-x-10' : 'translate-x-0.5'
         }`}
+        style={{
+          background: isDark
+            ? 'linear-gradient(135deg, #6366F1, #8B5CF6)'
+            : 'linear-gradient(135deg, #F59E0B, #EA580C)',
+        }}
       >
-        {isDark ? <Moon className="w-4 h-4 text-white" /> : <Sun className="w-4 h-4 text-white" />}
+        {isDark ? (
+          <Moon className="w-4 h-4 text-white" />
+        ) : (
+          <Sun className="w-4 h-4 text-white" />
+        )}
       </div>
     </button>
   );
@@ -210,7 +300,11 @@ interface PasswordResetModalProps {
   email: string;
 }
 
-const PasswordResetModal: React.FC<PasswordResetModalProps> = ({ isOpen, onClose, email }) => {
+const PasswordResetModal: React.FC<PasswordResetModalProps> = ({
+  isOpen,
+  onClose,
+  email,
+}) => {
   const navigate = useNavigate();
   const { colors } = useTheme();
 
@@ -218,49 +312,69 @@ const PasswordResetModal: React.FC<PasswordResetModalProps> = ({ isOpen, onClose
 
   const handleReset = () => {
     onClose();
-    setTimeout(() => {
+    window.setTimeout(() => {
       navigate('/reset-password');
     }, 100);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fadeIn">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <motion.div 
-        initial={{ scale: 0.9, opacity: 0 }}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <motion.div
+        initial={{ scale: 0.92, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
+        exit={{ scale: 0.92, opacity: 0 }}
         className="relative rounded-2xl w-full max-w-sm shadow-2xl backdrop-blur-xl"
-        style={{ 
-          background: `linear-gradient(135deg, ${colors.surface}cc, ${colors.surface}99)`,
+        style={{
+          background: `linear-gradient(135deg, ${colors.surface}ee, ${colors.surface}cc)`,
           border: `1px solid ${colors.border}`,
-          boxShadow: `0 8px 32px rgba(0, 0, 0, 0.2)`
         }}
       >
         <div className="p-6 text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center" style={{ backgroundColor: `${colors.error}20` }}>
-            <Key className="w-8 h-8" style={{ color: colors.error }} />
+          <div
+            className="w-14 h-14 mx-auto mb-3 rounded-full flex items-center justify-center"
+            style={{ backgroundColor: `${colors.error}20` }}
+          >
+            <Key className="w-7 h-7" style={{ color: colors.error }} />
           </div>
-          <h2 className="text-xl font-bold mb-2" style={{ color: colors.text }}>¿Olvidaste tu contraseña?</h2>
+          <h2 className="text-lg font-bold mb-1.5" style={{ color: colors.text }}>
+            ¿Olvidaste tu contraseña?
+          </h2>
           <p className="text-sm" style={{ color: colors.textSecondary }}>
-            Te ayudaremos a restablecer tu contraseña mediante un código de verificación OTP.
+            Te ayudaremos a restablecer tu contraseña mediante un código de
+            verificación OTP.
           </p>
           <p className="text-xs mt-3" style={{ color: colors.textSecondary }}>
-            Se enviará un código de 6 dígitos a <span style={{ color: colors.primary }}>{email}</span>
+            Se enviará un código de 6 dígitos a{' '}
+            <span style={{ color: colors.primary }}>{email}</span>
           </p>
         </div>
-        <div className="p-4 border-t flex gap-3" style={{ borderColor: colors.border }}>
+        <div
+          className="p-4 border-t flex gap-3"
+          style={{ borderColor: colors.border }}
+        >
           <button
+            type="button"
             onClick={onClose}
             className="flex-1 px-4 py-2 rounded-xl transition-colors text-sm font-medium"
-            style={{ backgroundColor: `${colors.text}10`, color: colors.textSecondary }}
+            style={{
+              backgroundColor: `${colors.text}10`,
+              color: colors.textSecondary,
+            }}
           >
             Cancelar
           </button>
           <button
+            type="button"
             onClick={handleReset}
             className="flex-1 px-4 py-2 rounded-xl transition-colors text-sm font-medium"
-            style={{ backgroundColor: `${colors.primary}20`, color: colors.primary }}
+            style={{
+              backgroundColor: `${colors.primary}20`,
+              color: colors.primary,
+            }}
           >
             Restablecer
           </button>
@@ -271,76 +385,14 @@ const PasswordResetModal: React.FC<PasswordResetModalProps> = ({ isOpen, onClose
 };
 
 // ============================================
-// MODAL DE CONFIRMACIÓN DE CIERRE DE SESIÓN
-// ============================================
-
-interface LogoutModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-  isLoading: boolean;
-}
-
-const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose, onConfirm, isLoading }) => {
-  const { colors } = useTheme();
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fadeIn">
-      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
-      <motion.div 
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.9, opacity: 0 }}
-        className="relative rounded-2xl w-full max-w-sm shadow-2xl backdrop-blur-xl"
-        style={{ 
-          background: `linear-gradient(135deg, ${colors.surface}cc, ${colors.surface}99)`,
-          border: `1px solid ${colors.error}30`,
-          boxShadow: `0 8px 32px rgba(0, 0, 0, 0.2)`
-        }}
-      >
-        <div className="p-6">
-          <div className="flex flex-col items-center text-center mb-6">
-            <div className="w-16 h-16 rounded-full mb-4 flex items-center justify-center" style={{ backgroundColor: `${colors.error}20` }}>
-              <LogOut className="w-8 h-8" style={{ color: colors.error }} />
-            </div>
-            <h2 className="text-xl font-bold" style={{ color: colors.text }}>Cerrar Sesión</h2>
-            <p className="text-sm mt-2" style={{ color: colors.textSecondary }}>
-              ¿Estás seguro de que deseas cerrar sesión?
-            </p>
-          </div>
-          <div className="flex gap-3">
-            <button
-              onClick={onClose}
-              className="flex-1 px-4 py-2 rounded-lg transition-colors"
-              style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={onConfirm}
-              disabled={isLoading}
-              className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
-              style={{ backgroundColor: `${colors.error}20`, color: colors.error }}
-            >
-              {isLoading ? 'Cerrando...' : 'Cerrar sesión'}
-            </button>
-          </div>
-        </div>
-      </motion.div>
-    </div>
-  );
-};
-
-// ============================================
 // COMPONENTE PRINCIPAL
 // ============================================
 
-const SettingsPage: React.FC = () => {
+export default function SettingsPage() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const { mode, toggleMode, colors, color } = useTheme();
+  const [profile, setProfile] = useState<ExtendedUser | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [budgetAlertsEnabled, setBudgetAlertsEnabled] = useState(true);
   const [showPasswordDropdown, setShowPasswordDropdown] = useState(false);
@@ -352,56 +404,113 @@ const SettingsPage: React.FC = () => {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showPasswordResetModal, setShowPasswordResetModal] = useState(false);
 
-  // ✅ DETECTAR ENTORNO: Solo mostrar Passkey en desarrollo
   const isDevelopment = import.meta.env.DEV;
+  const authUser = user as ExtendedUser | null;
+  const userRole = profile?.role || user?.role || 'user';
+  const isAdmin = userRole === 'admin';
+  const isVerified = Boolean(
+    profile?.email_verified ??
+      profile?.is_verified ??
+      authUser?.email_verified ??
+      authUser?.is_verified ??
+      Boolean(user?.email || profile?.email)
+  );
 
-  // Función para obtener el nombre del color actual
   const getCurrentColorName = () => {
     switch (color) {
-      case 'neon': return 'Neon (Verde/Azul)';
-      case 'blue': return 'Azul';
-      case 'purple': return 'Púrpura';
-      case 'green': return 'Verde';
-      case 'red': return 'Rojo';
-      case 'orange': return 'Naranja';
-      case 'pink': return 'Rosa';
-      case 'cyan': return 'Cian';
-      case 'yellow': return 'Amarillo';
-      case 'teal': return 'Verde azulado';
-      case 'indigo': return 'Índigo';
-      case 'brown': return 'Marrón';
-      default: return 'Neon (Verde/Azul)';
+      case 'neon':
+        return 'Neon (Verde/Azul)';
+      case 'blue':
+        return 'Azul';
+      case 'purple':
+        return 'Púrpura';
+      case 'green':
+        return 'Verde';
+      case 'red':
+        return 'Rojo';
+      case 'orange':
+        return 'Naranja';
+      case 'pink':
+        return 'Rosa';
+      case 'cyan':
+        return 'Cian';
+      case 'yellow':
+        return 'Amarillo';
+      case 'teal':
+        return 'Verde azulado';
+      case 'indigo':
+        return 'Índigo';
+      case 'brown':
+        return 'Marrón';
+      default:
+        return 'Neon (Verde/Azul)';
     }
   };
 
-  // Verificar estado de 2FA
   useEffect(() => {
+    let active = true;
+    const loadProfile = async () => {
+      try {
+        const response = await profileApi.get();
+        if (active) {
+          setProfile(response.data as ExtendedUser);
+        }
+      } catch (error) {
+        console.error('Error loading profile in settings:', error);
+      }
+    };
+    loadProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     const check2FAStatus = async () => {
       try {
         const data = await twoFactorService.getStatus();
-        setTwoFactorEnabled(data.enabled);
+        if (active) {
+          setTwoFactorEnabled(data.enabled);
+        }
       } catch (error) {
         console.error('Error checking 2FA status:', error);
       }
     };
     check2FAStatus();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const getUserEmail = () => user?.email || profile?.email || 'usuario@email.com';
+
+  const getUserName = () =>
+    profile?.full_name ||
+    user?.full_name ||
+    user?.email?.split('@')[0] ||
+    'Usuario';
+
+  const getInitials = () => getUserName().charAt(0).toUpperCase();
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
-    await logout();
-    navigate('/login');
-    setIsLoggingOut(false);
-    setShowLogoutModal(false);
-  };
-
-  const getUserEmail = () => {
-    return user?.email || 'usuario@email.com';
+    try {
+      await logout();
+      setShowLogoutModal(false);
+      navigate('/login', { replace: true });
+    } catch (error) {
+      console.error('Error during logout:', error);
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   const handleDisable2FA = async () => {
-    if (!confirm('¿Estás seguro? Desactivar 2FA hará tu cuenta menos segura.')) return;
-    
+    if (!window.confirm('¿Estás seguro? Desactivar 2FA hará tu cuenta menos segura.')) {
+      return;
+    }
+
     try {
       await twoFactorService.disable();
       setTwoFactorEnabled(false);
@@ -413,52 +522,79 @@ const SettingsPage: React.FC = () => {
   };
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.3 }}
+      transition={{ duration: 0.25 }}
       className="min-h-screen pb-8 transition-colors duration-300"
       style={{ backgroundColor: colors.background }}
     >
       {/* Header con efecto Liquid Glass */}
-      <div 
-        className="sticky top-0 z-10 backdrop-blur-xl border-b px-4 py-6 transition-colors duration-300"
-        style={{ 
-          background: `linear-gradient(135deg, ${colors.surface}cc, ${colors.surface}99)`,
+      <div
+        className="sticky top-0 z-10 backdrop-blur-xl border-b px-4 py-4 transition-colors duration-300"
+        style={{
+          background: `linear-gradient(135deg, ${colors.surface}dc, ${colors.surface}b0)`,
           borderColor: colors.border,
-          boxShadow: `0 4px 20px rgba(0, 0, 0, 0.1)`
+          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.12)',
         }}
       >
         <div className="max-w-4xl mx-auto">
-          <h1 className="text-2xl font-bold flex items-center gap-2" style={{ color: colors.text }}>
-            <Sparkles className="w-6 h-6" style={{ color: colors.primary }} />
+          <h1
+            className="text-xl sm:text-2xl font-bold flex items-center gap-2"
+            style={{ color: colors.text }}
+          >
+            <Sparkles className="w-5 h-5" style={{ color: colors.primary }} />
             Configuración
           </h1>
-          <p className="text-sm mt-1" style={{ color: colors.textSecondary }}>
-            Personaliza tu experiencia en Flutter Play - Mi Banca Universitaria
-          </p>
         </div>
       </div>
 
       <div className="max-w-4xl mx-auto">
         {/* Tarjeta de perfil de usuario */}
-        <div className="px-4 mt-6">
+        <div className="px-4 mt-4 mb-2">
           <UserProfileCard onNavigateToProfile={() => navigate('/profile')} />
         </div>
 
         {/* Sección Apariencia */}
-        <SettingsSection title="Apariencia" icon={<Palette className="w-3 h-3" />}>
+        <SettingsSection
+          title="Apariencia"
+          accentColor={SECTION_ACCENTS.appearance}
+          icon={<Palette className="w-3.5 h-3.5" />}
+        >
           <SettingsItem
-            icon={mode === 'dark' ? <Moon className="w-4 h-4" style={{ color: colors.primary }} /> : <Sun className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              mode === 'dark' ? (
+                <Moon
+                  className="w-4 h-4"
+                  style={{ color: SECTION_ACCENTS.appearance }}
+                />
+              ) : (
+                <Sun
+                  className="w-4 h-4"
+                  style={{ color: SECTION_ACCENTS.appearance }}
+                />
+              )
+            }
+            accentColor={SECTION_ACCENTS.appearance}
             title="Modo oscuro"
             subtitle="Cambiar entre tema claro y oscuro"
+            showArrow={false}
           >
-            <ThemeToggle isDark={mode === 'dark'} onToggle={toggleMode} />
+            <ThemeToggle
+              isDark={mode === 'dark'}
+              accentColor={SECTION_ACCENTS.appearance}
+              onToggle={toggleMode}
+            />
           </SettingsItem>
-          
-          {/* Item de color de tema - ABRE EL MODAL */}
+
           <SettingsItem
-            icon={<Palette className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              <Palette
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.appearance }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.appearance}
             title="Color de tema"
             subtitle={getCurrentColorName()}
             onClick={() => setShowColorModal(true)}
@@ -467,47 +603,94 @@ const SettingsPage: React.FC = () => {
         </SettingsSection>
 
         {/* Sección Notificaciones */}
-        <SettingsSection title="Notificaciones" icon={<Bell className="w-3 h-3" />}>
+        <SettingsSection
+          title="Notificaciones"
+          accentColor={SECTION_ACCENTS.notifications}
+          icon={<Bell className="w-3.5 h-3.5" />}
+        >
           <SettingsItem
-            icon={notificationsEnabled ? <BellRing className="w-4 h-4" style={{ color: colors.primary }} /> : <Bell className="w-4 h-4" style={{ color: colors.textSecondary }} />}
+            icon={
+              notificationsEnabled ? (
+                <BellRing
+                  className="w-4 h-4"
+                  style={{ color: SECTION_ACCENTS.notifications }}
+                />
+              ) : (
+                <Bell
+                  className="w-4 h-4"
+                  style={{ color: colors.textSecondary }}
+                />
+              )
+            }
+            accentColor={SECTION_ACCENTS.notifications}
             title="Notificaciones push"
             subtitle="Recibir alertas sobre tus movimientos"
+            showArrow={false}
           >
-            <SwitchToggle value={notificationsEnabled} onToggle={setNotificationsEnabled} />
+            <SwitchToggle
+              value={notificationsEnabled}
+              accentColor={SECTION_ACCENTS.notifications}
+              onToggle={setNotificationsEnabled}
+            />
           </SettingsItem>
+
           <SettingsItem
-            icon={<DollarSign className="w-4 h-4" style={{ color: colors.warning }} />}
+            icon={
+              <DollarSign
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.notifications }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.notifications}
             title="Alertas de presupuesto"
             subtitle="Notificar cuando te acerques al límite"
+            showArrow={false}
           >
-            <SwitchToggle value={budgetAlertsEnabled} onToggle={setBudgetAlertsEnabled} />
+            <SwitchToggle
+              value={budgetAlertsEnabled}
+              accentColor={SECTION_ACCENTS.notifications}
+              onToggle={setBudgetAlertsEnabled}
+            />
           </SettingsItem>
         </SettingsSection>
 
-        {/* Sección Seguridad Bancaria */}
-        <SettingsSection title="Seguridad Bancaria" icon={<Shield className="w-3 h-3" />}>
+        {/* Sección Seguridad */}
+        <SettingsSection
+          title="Seguridad"
+          accentColor={SECTION_ACCENTS.security}
+          icon={<Shield className="w-3.5 h-3.5" />}
+        >
           <SettingsItem
-            icon={<Key className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              <Key
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.security }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.security}
             title="Cambiar contraseña"
             subtitle="Restablece tu contraseña con verificación OTP"
-            onClick={() => setShowPasswordDropdown(!showPasswordDropdown)}
+            onClick={() => setShowPasswordDropdown((prev) => !prev)}
             expandable
             isExpanded={showPasswordDropdown}
           />
           {showPasswordDropdown && (
-            <div className="px-4 pb-4">
-              <div 
-                className="rounded-xl p-4 backdrop-blur-sm"
-                style={{ 
+            <div className="px-4 py-3">
+              <div
+                className="rounded-xl p-3.5 backdrop-blur-sm"
+                style={{
                   backgroundColor: `${colors.background}cc`,
                   border: `1px solid ${colors.border}`,
-                  boxShadow: `0 4px 12px rgba(0, 0, 0, 0.05)`
                 }}
               >
                 <div className="flex items-center gap-2 mb-3">
-                  <AlertTriangle className="w-4 h-4" style={{ color: colors.warning }} />
+                  <AlertTriangle
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: colors.warning }}
+                  />
                   <p className="text-xs" style={{ color: colors.textSecondary }}>
-                    Recibirás un código de verificación (OTP) a tu correo electrónico
+                    Recibirás un código de verificación (OTP) a tu correo
+                    electrónico
                   </p>
                 </div>
                 <NeonButton
@@ -517,43 +700,64 @@ const SettingsPage: React.FC = () => {
                 >
                   Restablecer contraseña con OTP
                 </NeonButton>
-                <p className="text-xs text-center mt-2" style={{ color: colors.textSecondary }}>
-                  Recibirás un código OTP en {getUserEmail()}
+                <p
+                  className="text-xs text-center mt-2"
+                  style={{ color: colors.textSecondary }}
+                >
+                  Se enviará a {getUserEmail()}
                 </p>
               </div>
             </div>
           )}
 
           <SettingsItem
-            icon={<Shield className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              <Shield
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.security }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.security}
             title="Autenticación en Dos Pasos (2FA)"
-            subtitle={twoFactorEnabled ? "Protección activada" : "Añade capa extra de seguridad"}
-            onClick={() => setShow2FADropdown(!show2FADropdown)}
+            subtitle={
+              twoFactorEnabled
+                ? 'Protección activada'
+                : 'Añade capa extra de seguridad'
+            }
+            onClick={() => setShow2FADropdown((prev) => !prev)}
             expandable
             isExpanded={show2FADropdown}
           >
             {twoFactorEnabled && (
-              <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: `${colors.primary}20`, color: colors.primary }}>
+              <span
+                className="text-xs px-2 py-0.5 rounded-full font-medium"
+                style={{
+                  backgroundColor: `${SECTION_ACCENTS.security}22`,
+                  color: SECTION_ACCENTS.security,
+                }}
+              >
                 Activado
               </span>
             )}
           </SettingsItem>
           {show2FADropdown && (
-            <div className="px-4 pb-4">
-              <div 
-                className="rounded-xl p-4 backdrop-blur-sm"
-                style={{ 
+            <div className="px-4 py-3">
+              <div
+                className="rounded-xl p-3.5 backdrop-blur-sm"
+                style={{
                   backgroundColor: `${colors.background}cc`,
                   border: `1px solid ${colors.border}`,
-                  boxShadow: `0 4px 12px rgba(0, 0, 0, 0.05)`
                 }}
               >
                 <div className="flex items-center gap-2 mb-3">
-                  <Smartphone className="w-4 h-4" style={{ color: colors.primary }} />
+                  <Smartphone
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: SECTION_ACCENTS.security }}
+                  />
                   <p className="text-xs" style={{ color: colors.textSecondary }}>
-                    {twoFactorEnabled 
-                      ? "Tu cuenta está protegida con autenticación de dos factores"
-                      : "Protege tu cuenta con un segundo factor de autenticación"}
+                    {twoFactorEnabled
+                      ? 'Tu cuenta está protegida con autenticación de dos factores'
+                      : 'Protege tu cuenta con un segundo factor de autenticación'}
                   </p>
                 </div>
                 {!twoFactorEnabled ? (
@@ -566,9 +770,13 @@ const SettingsPage: React.FC = () => {
                   </NeonButton>
                 ) : (
                   <button
+                    type="button"
                     onClick={handleDisable2FA}
                     className="w-full px-4 py-2 rounded-xl transition-colors text-sm font-medium"
-                    style={{ border: `1px solid ${colors.error}30`, color: colors.error }}
+                    style={{
+                      border: `1px solid ${colors.error}35`,
+                      color: colors.error,
+                    }}
                   >
                     Desactivar 2FA
                   </button>
@@ -577,17 +785,16 @@ const SettingsPage: React.FC = () => {
             </div>
           )}
 
-          {/* ✅ Passkey Section - SOLO EN DESARROLLO */}
-          {isDevelopment && (
-            <>
-              <PasskeySection />
-              <div className="h-px my-1" style={{ backgroundColor: colors.border }} />
-            </>
-          )}
+          {isDevelopment && <PasskeySection />}
 
-          {/* Enlace a Historial de Accesos */}
           <SettingsItem
-            icon={<History className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              <History
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.security }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.security}
             title="Historial de accesos"
             subtitle="Revisa todos los inicios de sesión en tu cuenta"
             onClick={() => navigate('/access-history')}
@@ -596,21 +803,43 @@ const SettingsPage: React.FC = () => {
         </SettingsSection>
 
         {/* Sección Acerca de */}
-        <SettingsSection title="Acerca de" icon={<Info className="w-3 h-3" />}>
+        <SettingsSection
+          title="Acerca de"
+          accentColor={SECTION_ACCENTS.about}
+          icon={<Info className="w-3.5 h-3.5" />}
+        >
           <SettingsItem
-            icon={<Award className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              <Award
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.about }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.about}
             title="Versión"
             subtitle="Flutter Play v2.6.0"
             showArrow={false}
           />
           <SettingsItem
-            icon={<Gift className="w-4 h-4" style={{ color: colors.warning }} />}
+            icon={
+              <Gift
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.about }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.about}
             title="Registro de cambios"
             subtitle="Ver todas las novedades"
             onClick={() => navigate('/changelog')}
           />
           <SettingsItem
-            icon={<HelpCircle className="w-4 h-4" style={{ color: colors.primary }} />}
+            icon={
+              <HelpCircle
+                className="w-4 h-4"
+                style={{ color: SECTION_ACCENTS.about }}
+              />
+            }
+            accentColor={SECTION_ACCENTS.about}
             title="Centro de ayuda"
             subtitle="Preguntas frecuentes y soporte"
             onClick={() => navigate('/help')}
@@ -618,45 +847,60 @@ const SettingsPage: React.FC = () => {
         </SettingsSection>
 
         {/* Sección Información del desarrollador */}
-        <SettingsSection title="Información del desarrollador" icon={<User className="w-3 h-3" />}>
-          <div 
-            className="rounded-xl p-6 text-center mx-4 my-3 transition-all duration-300 backdrop-blur-sm"
-            style={{ 
-              background: `linear-gradient(135deg, ${colors.primary}10, ${colors.secondary}10)`,
-              border: `1px solid ${colors.border}`,
-              boxShadow: `0 4px 12px rgba(0, 0, 0, 0.05)`
-            }}
-          >
-            <p className="text-sm mb-2" style={{ color: colors.textSecondary }}>Desarrollado con ❤️ por</p>
-            <p className="font-bold text-lg" style={{ color: colors.text }}>José Pablo Miranda Quintanilla</p>
+        <SettingsSection
+          title="Información del desarrollador"
+          accentColor={SECTION_ACCENTS.developer}
+          icon={<User className="w-3.5 h-3.5" />}
+        >
+          <div className="p-4 text-center">
+            <p className="text-xs mb-1" style={{ color: colors.textSecondary }}>
+              Desarrollado con ❤️ por
+            </p>
+            <p
+              className="font-bold text-base bg-clip-text text-transparent"
+              style={{
+                backgroundImage: `linear-gradient(135deg, ${SECTION_ACCENTS.developer}, ${colors.primary})`,
+              }}
+            >
+              José Pablo Miranda Quintanilla
+            </p>
           </div>
         </SettingsSection>
 
         {/* Botón de cerrar sesión */}
-        <div className="px-4 pb-8 mt-4">
-          <div 
+        <div className="px-4 pb-6 mt-3">
+          <div
             className="rounded-2xl overflow-hidden transition-all duration-300 backdrop-blur-xl"
-            style={{ 
-              background: `linear-gradient(135deg, ${colors.surface}cc, ${colors.surface}99)`,
-              border: `1px solid ${colors.border}`,
-              boxShadow: `0 4px 12px rgba(0, 0, 0, 0.05)`
+            style={{
+              background: `linear-gradient(135deg, ${colors.surface}e0, ${colors.surface}b8)`,
+              border: `1px solid ${colors.error}35`,
             }}
           >
             <motion.button
-              whileHover={{ backgroundColor: `${colors.error}15` }}
-              whileTap={{ scale: 0.98 }}
+              type="button"
+              whileHover={{ backgroundColor: `${colors.error}18` }}
+              whileTap={{ scale: 0.99 }}
               onClick={() => setShowLogoutModal(true)}
               disabled={isLoggingOut}
-              className="w-full flex items-center gap-3 px-4 py-4 transition-all duration-300"
-              style={{ backgroundColor: `${colors.error}08` }}
+              className="w-full flex items-center gap-3 px-4 py-3.5 transition-all duration-300"
+              style={{ backgroundColor: `${colors.error}0c` }}
             >
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${colors.error}20` }}>
+              <div
+                className="w-8 h-8 rounded-xl flex items-center justify-center"
+                style={{ backgroundColor: `${colors.error}22` }}
+              >
                 <LogOut className="w-4 h-4" style={{ color: colors.error }} />
               </div>
-              <span className="font-medium flex-1 text-left" style={{ color: colors.error }}>
+              <span
+                className="font-medium text-sm flex-1 text-left"
+                style={{ color: colors.error }}
+              >
                 {isLoggingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
               </span>
-              <ChevronRight className="w-4 h-4" style={{ color: colors.textSecondary }} />
+              <ChevronRight
+                className="w-4 h-4"
+                style={{ color: colors.error }}
+              />
             </motion.button>
           </div>
         </div>
@@ -664,26 +908,31 @@ const SettingsPage: React.FC = () => {
 
       {/* MODALES */}
       <AnimatePresence>
-        {/* Modal de selección de colores */}
-        <ColorThemeModal isOpen={showColorModal} onClose={() => setShowColorModal(false)} />
+        <ColorThemeModal
+          isOpen={showColorModal}
+          onClose={() => setShowColorModal(false)}
+        />
 
-        {/* Modal de cambio de contraseña */}
         <PasswordResetModal
           isOpen={showPasswordResetModal}
           onClose={() => setShowPasswordResetModal(false)}
           email={getUserEmail()}
         />
-
-        {/* Modal de cierre de sesión */}
-        <LogoutModal
-          isOpen={showLogoutModal}
-          onClose={() => setShowLogoutModal(false)}
-          onConfirm={handleLogout}
-          isLoading={isLoggingOut}
-        />
       </AnimatePresence>
 
-      {/* Modal de 2FA */}
+      <LogoutModal
+        isOpen={showLogoutModal}
+        onClose={() => setShowLogoutModal(false)}
+        onConfirm={handleLogout}
+        isLoading={isLoggingOut}
+        userName={getUserName()}
+        userEmail={getUserEmail()}
+        avatarUrl={profile?.avatar_url ?? null}
+        initials={getInitials()}
+        isVerified={isVerified}
+        isAdmin={isAdmin}
+      />
+
       <TwoFactorSetupPage
         isOpen={show2FASetup}
         onClose={() => setShow2FASetup(false)}
@@ -694,6 +943,4 @@ const SettingsPage: React.FC = () => {
       />
     </motion.div>
   );
-};
-
-export default SettingsPage;
+}

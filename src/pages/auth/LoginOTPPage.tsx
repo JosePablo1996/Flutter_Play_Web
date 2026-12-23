@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { NeonButton } from '../../components/UI/NeonButton';
 import { NeonInput } from '../../components/UI/NeonInput';
-import { NeonCard } from '../../components/UI/NeonCard';
 import WelcomeModal from '../../components/Layout/WelcomeModal';
 import TwoFactorVerifyModal from '../TwoFactorSetup/TwoFactorVerifyModal';
 import api from '../../services/api';
@@ -15,9 +17,9 @@ import {
   CheckCircle,
   Clock,
   Shield,
-  PiggyBank,
   Send,
-  LogIn
+  LogIn,
+  Sparkles,
 } from 'lucide-react';
 
 type Step = 'email' | 'otp';
@@ -47,24 +49,50 @@ interface ApiError {
   message?: string;
 }
 
-const LoginOTPPage: React.FC = () => {
+const OTP_LENGTH = 6;
+
+export default function LoginOTPPage() {
   const navigate = useNavigate();
+  const { completeAuthSession, refreshUser } = useAuth();
+  const { colors } = useTheme();
+
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
-  const [otpCode, setOtpCode] = useState('');
+  const [otpDigits, setOtpDigits] = useState<string[]>(() =>
+    Array(OTP_LENGTH).fill('')
+  );
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [isVerifiedSuccess, setIsVerifiedSuccess] = useState(false);
+
   const [showWelcome, setShowWelcome] = useState(false);
   const [loggedUser, setLoggedUser] = useState<UserDataType | null>(null);
   const [countdown, setCountdown] = useState(0);
   const [canResend, setCanResend] = useState(true);
   const [avatarError, setAvatarError] = useState(false);
-  
+
   // Estados para manejar el 2FA
   const [show2FAModal, setShow2FAModal] = useState(false);
   const [tempToken, setTempToken] = useState<string | null>(null);
   const [pendingUser, setPendingUser] = useState<UserDataType | null>(null);
+
+  const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const countdownTimerRef = useRef<number | null>(null);
+  const confirmTimeoutRef = useRef<number | null>(null);
+
+  const otpCode = otpDigits.join('');
+
+  useEffect(() => {
+    return () => {
+      if (countdownTimerRef.current !== null) {
+        window.clearInterval(countdownTimerRef.current);
+      }
+      if (confirmTimeoutRef.current !== null) {
+        window.clearTimeout(confirmTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const getErrorMessage = (err: unknown): string => {
     if (err && typeof err === 'object' && 'response' in err) {
@@ -79,12 +107,20 @@ const LoginOTPPage: React.FC = () => {
     return 'Error al procesar la solicitud';
   };
 
-  const startCountdown = (seconds: number = 60) => {
+  const startCountdown = (seconds = 60) => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+    }
+    setCanResend(false);
     setCountdown(seconds);
-    const timer = setInterval(() => {
+
+    countdownTimerRef.current = window.setInterval(() => {
       setCountdown((prev) => {
         if (prev <= 1) {
-          clearInterval(timer);
+          if (countdownTimerRef.current !== null) {
+            window.clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
           setCanResend(true);
           return 0;
         }
@@ -95,13 +131,13 @@ const LoginOTPPage: React.FC = () => {
 
   const handleRequestOTP = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!email) {
+
+    if (!email.trim()) {
       setError('El email es requerido');
       return;
     }
-    
-    if (!/\S+@\S+\.\S+/.test(email)) {
+
+    if (!/\S+@\S+\.\S+/.test(email.trim())) {
       setError('Email inválido');
       return;
     }
@@ -110,43 +146,79 @@ const LoginOTPPage: React.FC = () => {
     setError('');
 
     try {
-      const response = await api.post('/auth/login-otp-request', null, { 
-        params: { email } 
+      const response = await api.post('/auth/login-otp-request', null, {
+        params: { email: email.trim() },
       });
-      setUserInfo(response.data.user);
+      setUserInfo(response.data.user ?? null);
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setAvatarError(false);
       setStep('otp');
-      setCanResend(false);
       startCountdown(60);
+      window.setTimeout(() => inputRefs.current[0]?.focus(), 120);
     } catch (err: unknown) {
-      const errorMessage = getErrorMessage(err);
-      setError(errorMessage);
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
   const handleResendOTP = async () => {
-    if (!canResend) return;
+    if (!canResend || loading) return;
     setLoading(true);
     setError('');
 
     try {
-      await api.post('/auth/login-otp-request', null, { params: { email } });
-      setCanResend(false);
+      await api.post('/auth/login-otp-request', null, {
+        params: { email: email.trim() },
+      });
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
       startCountdown(60);
+      window.setTimeout(() => inputRefs.current[0]?.focus(), 80);
     } catch (err: unknown) {
-      const errorMessage = getErrorMessage(err);
-      setError(errorMessage);
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
-  // Manejar verificación OTP
+  const handleDigitChange = (index: number, rawValue: string) => {
+    const cleaned = rawValue.replace(/\D/g, '');
+    if (error) setError('');
+
+    if (cleaned.length > 1) {
+      const pasted = cleaned.slice(0, OTP_LENGTH).split('');
+      const nextDigits = Array(OTP_LENGTH).fill('');
+      pasted.forEach((char, idx) => {
+        nextDigits[idx] = char;
+      });
+      setOtpDigits(nextDigits);
+      const focusIdx = Math.min(pasted.length, OTP_LENGTH - 1);
+      inputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    const nextDigits = [...otpDigits];
+    nextDigits[index] = cleaned;
+    setOtpDigits(nextDigits);
+
+    if (cleaned && index < OTP_LENGTH - 1) {
+      inputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleDigitKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    }
+  };
+
   const handleVerifyOTP = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!otpCode || otpCode.length !== 6) {
+
+    if (otpCode.length !== OTP_LENGTH) {
       setError('Ingresa un código válido de 6 dígitos');
       return;
     }
@@ -156,73 +228,84 @@ const LoginOTPPage: React.FC = () => {
 
     try {
       const response = await api.post('/auth/login-with-otp', null, {
-        params: { email, otp_code: otpCode }
+        params: { email: email.trim(), otp_code: otpCode },
       });
-      
-      console.log('Respuesta login-with-otp:', response.data);
-      
-      // VERIFICAR SI REQUIERE 2FA
-      if (response.data.requires_2fa === true) {
-        // Guardar temp_token para usar en el modal de 2FA
-        const tempTokenValue = response.data.temp_token;
-        const userData: UserDataType = response.data.user;
-        
-        console.log('🔐 2FA requerido - Temp token:', tempTokenValue);
-        
-        setTempToken(tempTokenValue);
-        setPendingUser(userData);
-        setShow2FAModal(true);
+
+      const data = response.data ?? {};
+      setIsVerifiedSuccess(true);
+
+      confirmTimeoutRef.current = window.setTimeout(async () => {
+        if (data.requires_2fa === true) {
+          setTempToken(data.temp_token ?? null);
+          setPendingUser(data.user ?? null);
+          setShow2FAModal(true);
+          setIsVerifiedSuccess(false);
+          setLoading(false);
+          return;
+        }
+
+        const token: string | undefined = data.access_token;
+        const refreshToken: string | undefined = data.refresh_token;
+        const userData: UserDataType | undefined = data.user;
+
+        if (!token) {
+          setIsVerifiedSuccess(false);
+          setError('No se recibió token de acceso');
+          setLoading(false);
+          return;
+        }
+
+        try {
+          await completeAuthSession({
+            access_token: token,
+            refresh_token: refreshToken,
+            user: userData as Parameters<typeof completeAuthSession>[0]['user'],
+          });
+        } catch (sessionError) {
+          console.error('Error sincronizando sesión OTP:', sessionError);
+          setIsVerifiedSuccess(false);
+          setError('No se pudo validar tu sesión. Intenta de nuevo.');
+          setLoading(false);
+          return;
+        }
+
+        if (userData) {
+          setLoggedUser(userData);
+        }
+
+        setIsVerifiedSuccess(false);
         setLoading(false);
-        return;
-      }
-      
-      // SIN 2FA: Login normal
-      const token = response.data.access_token;
-      const userData: UserDataType = response.data.user;
-      
-      if (!token) {
-        throw new Error('No se recibió token de acceso');
-      }
-      
-      // Guardar token y usuario en localStorage
-      localStorage.setItem('token', token);
-      localStorage.setItem('access_token', token);
-      localStorage.setItem('user', JSON.stringify(userData));
-      
-      // Guardar usuario para el modal
-      setLoggedUser(userData);
-      
-      // Mostrar modal de bienvenida
-      setShowWelcome(true);
-      
+        setShowWelcome(true);
+      }, 950);
     } catch (err: unknown) {
-      const errorMessage = getErrorMessage(err);
-      setError(errorMessage);
+      setIsVerifiedSuccess(false);
+      setError(getErrorMessage(err));
       setLoading(false);
     }
   };
 
-  // Manejar éxito de 2FA (callback del modal)
-  const handle2FASuccess = () => {
-    // El modal ya guardó el token en localStorage
-    // Solo cerramos el modal y mostramos bienvenida
+  const handle2FASuccess = async () => {
     setShow2FAModal(false);
-    
-    // Recuperar el usuario del localStorage
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
-      setLoggedUser(JSON.parse(storedUser));
+      try {
+        setLoggedUser(JSON.parse(storedUser) as UserDataType);
+      } catch {
+        setLoggedUser(pendingUser);
+      }
     }
-    
+    try {
+      await refreshUser();
+    } catch (err) {
+      console.error('Error refrescando usuario tras 2FA:', err);
+    }
     setShowWelcome(true);
   };
 
-  // Manejar error de 2FA
   const handle2FAError = (errorMsg: string) => {
-    console.error('Error 2FA:', errorMsg);
+    setError(errorMsg || 'Error al verificar 2FA');
   };
 
-  // Manejar volver atrás desde el modal 2FA
   const handle2FABack = () => {
     setShow2FAModal(false);
     setTempToken(null);
@@ -231,186 +314,409 @@ const LoginOTPPage: React.FC = () => {
 
   const handleWelcomeClose = () => {
     setShowWelcome(false);
-    window.location.href = '/dashboard';
+    navigate('/dashboard', { replace: true });
   };
 
-  // Pantalla de email (Paso 1)
-  if (step === 'email') {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-dark-bg">
-        <div className="w-full max-w-xl slide-up">
-          <NeonCard>
-            <div className="text-center mb-8">
-              <div className="w-24 h-24 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-neon-green to-neon-blue flex items-center justify-center shadow-[0_0_30px_rgba(0,230,118,0.5)]">
-                <Smartphone className="w-12 h-12 text-white" />
-              </div>
-              <h1 className="text-2xl font-bold text-white">Flutter Play</h1>
-              <div className="flex items-center justify-center gap-2 mt-2">
-                <PiggyBank className="w-4 h-4 text-neon-green" />
-                <p className="text-white/50 text-xs">Mi Banca Universitaria</p>
-                <Shield className="w-4 h-4 text-neon-blue" />
-              </div>
-            </div>
-
-            <div className="text-center mb-6">
-              <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-neon-green/20 flex items-center justify-center">
-                <Key className="w-8 h-8 text-neon-green" />
-              </div>
-              <h2 className="text-xl font-bold text-white">Iniciar con código OTP</h2>
-              <p className="text-white/50 text-sm mt-1">
-                Recibirás un código de verificación por email
-              </p>
-            </div>
-
-            {error && (
-              <div className="mb-4 p-3 rounded-xl bg-neon-red/20 border border-neon-red/50 text-neon-red text-sm text-center flex items-center justify-center gap-2">
-                <Shield className="w-4 h-4" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleRequestOTP} className="space-y-5">
-              <NeonInput
-                label="Correo Electrónico"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu@email.com"
-                required
-                icon={<Mail className="w-5 h-5" />}
-              />
-
-              <NeonButton type="submit" loading={loading} fullWidth variant="primary">
-                <Send className="w-4 h-4 mr-2" />
-                Enviar código
-              </NeonButton>
-
-              <div className="text-center mt-4">
-                <button
-                  type="button"
-                  onClick={() => navigate('/login')}
-                  className="text-sm text-neon-green hover:underline inline-flex items-center gap-1 transition-colors"
-                >
-                  <ArrowLeft className="w-3 h-3" />
-                  Volver al inicio de sesión
-                </button>
-              </div>
-            </form>
-          </NeonCard>
-        </div>
-      </div>
-    );
-  }
-
-  // Pantalla de código OTP (Paso 2)
   return (
     <>
-      <div className="min-h-screen flex items-center justify-center p-4 bg-dark-bg">
-        <div className="w-full max-w-xl slide-up">
-          <NeonCard>
-            <div className="text-center mb-6">
-              <div className="w-20 h-20 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-neon-green to-neon-blue flex items-center justify-center shadow-[0_0_30px_rgba(0,230,118,0.5)]">
-                <LogIn className="w-10 h-10 text-white" />
-              </div>
-              <h2 className="text-xl font-bold text-white">Verificar código</h2>
-              <p className="text-white/50 text-xs mt-1">
-                Ingresa el código que enviamos a tu correo
-              </p>
+      <div
+        className="relative min-h-screen flex items-center justify-center p-4 py-8 overflow-hidden"
+        style={{
+          background: `radial-gradient(circle at 50% 15%, ${colors.primary}20 0%, ${colors.background} 55%, #05090d 100%)`,
+        }}
+      >
+        {/* Destellos ambientales */}
+        <div
+          className="absolute -top-24 -left-24 w-72 h-72 rounded-full blur-3xl opacity-20 pointer-events-none"
+          style={{ backgroundColor: colors.primary }}
+        />
+        <div
+          className="absolute -bottom-24 -right-24 w-80 h-80 rounded-full blur-3xl opacity-15 pointer-events-none"
+          style={{ backgroundColor: colors.secondary }}
+        />
+
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="relative z-10 w-full max-w-md rounded-3xl p-6 sm:p-7 backdrop-blur-xl shadow-2xl overflow-hidden"
+          style={{
+            background: `linear-gradient(180deg, ${colors.surface}f2 0%, ${colors.background}f5 100%)`,
+            border: `1px solid ${colors.border}`,
+          }}
+        >
+          {/* Stepper de 2 pasos */}
+          <div className="flex items-center justify-center gap-2.5 mb-6">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center"
+                style={{
+                  background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+                  color: '#0b1117',
+                }}
+              >
+                1
+              </span>
+              <span
+                className="text-xs font-semibold"
+                style={{ color: colors.text }}
+              >
+                Correo
+              </span>
             </div>
 
-            {userInfo && (
-              <div className="mb-6 p-4 rounded-xl bg-gradient-to-r from-neon-green/10 to-neon-blue/10 border border-white/10">
-                <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-full bg-gradient-to-br from-neon-green to-neon-blue flex items-center justify-center overflow-hidden">
-                    {userInfo.avatar_url && !avatarError ? (
-                      <img
-                        src={userInfo.avatar_url}
-                        alt="Avatar"
-                        className="w-full h-full object-cover"
-                        onError={() => setAvatarError(true)}
-                      />
-                    ) : (
-                      <User className="w-7 h-7 text-white" />
-                    )}
+            <div
+              className="w-10 h-0.5 rounded-full transition-colors duration-300"
+              style={{
+                background:
+                  step === 'otp'
+                    ? `linear-gradient(90deg, ${colors.primary}, ${colors.secondary})`
+                    : colors.border,
+              }}
+            />
+
+            <div className="flex items-center gap-1.5">
+              <span
+                className="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center transition-all"
+                style={{
+                  background:
+                    step === 'otp'
+                      ? `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`
+                      : `${colors.surface}cc`,
+                  color: step === 'otp' ? '#0b1117' : colors.textSecondary,
+                  border: `1px solid ${
+                    step === 'otp' ? 'transparent' : colors.border
+                  }`,
+                }}
+              >
+                2
+              </span>
+              <span
+                className="text-xs font-semibold"
+                style={{
+                  color: step === 'otp' ? colors.text : colors.textSecondary,
+                }}
+              >
+                Código
+              </span>
+            </div>
+          </div>
+
+          <AnimatePresence mode="wait">
+            {step === 'email' ? (
+              <motion.div
+                key="step-email"
+                initial={{ opacity: 0, x: -16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 16 }}
+                transition={{ duration: 0.22 }}
+              >
+                <div className="text-center mb-6">
+                  <div
+                    className="w-20 h-20 mx-auto mb-4 rounded-3xl flex items-center justify-center shadow-xl border border-white/20"
+                    style={{
+                      background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+                    }}
+                  >
+                    <Smartphone className="w-10 h-10 text-white" />
                   </div>
-                  <div>
-                    <p className="text-white font-semibold">{userInfo.full_name}</p>
-                    <p className="text-white/50 text-xs">{userInfo.email}</p>
+                  <h1
+                    className="text-2xl font-extrabold tracking-tight"
+                    style={{ color: colors.text }}
+                  >
+                    Flutter Play
+                  </h1>
+                  <div
+                    className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full text-xs font-medium"
+                    style={{
+                      backgroundColor: `${colors.primary}18`,
+                      color: colors.primary,
+                      border: `1px solid ${colors.primary}35`,
+                    }}
+                  >
+                    <Key className="w-3.5 h-3.5" />
+                    <span>Acceso rápido con OTP</span>
                   </div>
                 </div>
-              </div>
-            )}
 
-            {error && (
-              <div className="mb-4 p-3 rounded-xl bg-neon-red/20 border border-neon-red/50 text-neon-red text-sm text-center flex items-center justify-center gap-2">
-                <Shield className="w-4 h-4" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleVerifyOTP} className="space-y-5">
-              <div>
-                <label className="block text-sm text-white/70 mb-1">
-                  Código de verificación
-                </label>
-                <div className="relative">
-                  <div className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40">
-                    <Key className="w-5 h-5" />
+                {error && (
+                  <div
+                    className="mb-4 p-3 rounded-xl text-xs sm:text-sm text-center flex items-center justify-center gap-2"
+                    style={{
+                      backgroundColor: `${colors.error}18`,
+                      border: `1px solid ${colors.error}45`,
+                      color: colors.error,
+                    }}
+                  >
+                    <Shield className="w-4 h-4 shrink-0" />
+                    <span>{error}</span>
                   </div>
-                  <input
-                    type="text"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    placeholder="000000"
-                    maxLength={6}
-                    className="w-full bg-black/30 border border-white/20 rounded-lg px-12 py-3 text-white text-center text-2xl tracking-widest focus:outline-none focus:border-neon-green"
-                    autoFocus
+                )}
+
+                <form onSubmit={handleRequestOTP} className="space-y-4">
+                  <NeonInput
+                    label="Correo Electrónico"
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="tu@email.com"
+                    required
+                    icon={<Mail className="w-5 h-5" />}
                   />
-                </div>
-              </div>
 
-              <NeonButton type="submit" loading={loading} fullWidth variant="primary">
-                <CheckCircle className="w-4 h-4 mr-2" />
-                Verificar y acceder
-              </NeonButton>
+                  <NeonButton
+                    type="submit"
+                    loading={loading}
+                    fullWidth
+                    variant="primary"
+                  >
+                    <Send className="w-4 h-4 mr-2" />
+                    Enviar código
+                  </NeonButton>
 
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={handleResendOTP}
-                  disabled={!canResend}
-                  className="text-sm text-neon-green hover:underline disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1"
-                >
-                  {canResend ? (
-                    <>
-                      <Send className="w-3 h-3" />
-                      Reenviar código
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="w-3 h-3" />
-                      Reenviar código en {countdown}s
-                    </>
+                  <div className="text-center pt-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/login')}
+                      className="text-xs sm:text-sm font-medium hover:underline inline-flex items-center gap-1.5 transition-colors"
+                      style={{ color: colors.primary }}
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      Volver al inicio de sesión
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="step-otp"
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -16 }}
+                transition={{ duration: 0.22 }}
+                className="relative"
+              >
+                {/* Animación de confirmación cuando el código es correcto */}
+                <AnimatePresence>
+                  {isVerifiedSuccess && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="absolute inset-0 z-20 rounded-2xl flex flex-col items-center justify-center p-6 text-center backdrop-blur-md"
+                      style={{
+                        backgroundColor: `${colors.surface}f2`,
+                        border: `1px solid ${colors.success}55`,
+                      }}
+                    >
+                      <motion.div
+                        initial={{ scale: 0 }}
+                        animate={{ scale: [0, 1.2, 1] }}
+                        transition={{ duration: 0.45, ease: 'easeOut' }}
+                        className="w-16 h-16 rounded-full flex items-center justify-center mb-3 shadow-lg"
+                        style={{
+                          background:
+                            'linear-gradient(135deg, #10B981, #059669)',
+                          boxShadow: '0 0 28px rgba(16, 185, 129, 0.5)',
+                        }}
+                      >
+                        <CheckCircle className="w-9 h-9 text-white" />
+                      </motion.div>
+                      <p
+                        className="text-base font-bold"
+                        style={{ color: colors.text }}
+                      >
+                        Código verificado
+                      </p>
+                      <p
+                        className="text-xs mt-1 flex items-center gap-1"
+                        style={{ color: colors.textSecondary }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                        Preparando tu sesión...
+                      </p>
+                    </motion.div>
                   )}
-                </button>
-              </div>
+                </AnimatePresence>
 
-              <div className="text-center mt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep('email');
-                    setError('');
-                  }}
-                  className="text-xs text-white/40 hover:text-white/60 transition-colors inline-flex items-center gap-1"
-                >
-                  <ArrowLeft className="w-3 h-3" />
-                  Usar otro correo
-                </button>
-              </div>
-            </form>
-          </NeonCard>
-        </div>
+                <div className="text-center mb-5">
+                  <div
+                    className="w-16 h-16 mx-auto mb-3 rounded-2xl flex items-center justify-center shadow-lg border border-white/20"
+                    style={{
+                      background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+                    }}
+                  >
+                    <LogIn className="w-8 h-8 text-white" />
+                  </div>
+                  <h2
+                    className="text-xl font-bold"
+                    style={{ color: colors.text }}
+                  >
+                    Verificar código
+                  </h2>
+                  <p
+                    className="text-xs mt-1"
+                    style={{ color: colors.textSecondary }}
+                  >
+                    Ingresa los 6 dígitos enviados a tu correo
+                  </p>
+                </div>
+
+                {userInfo && (
+                  <div
+                    className="mb-5 p-3.5 rounded-2xl border flex items-center gap-3.5"
+                    style={{
+                      background: `linear-gradient(135deg, ${colors.primary}14, ${colors.secondary}12)`,
+                      borderColor: `${colors.border}`,
+                    }}
+                  >
+                    <div
+                      className="w-12 h-12 rounded-full flex items-center justify-center overflow-hidden shrink-0 border-2"
+                      style={{
+                        background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+                        borderColor: colors.primary,
+                      }}
+                    >
+                      {userInfo.avatar_url && !avatarError ? (
+                        <img
+                          src={userInfo.avatar_url}
+                          alt="Avatar"
+                          decoding="async"
+                          className="w-full h-full object-cover object-[50%_20%]"
+                          onError={() => setAvatarError(true)}
+                        />
+                      ) : (
+                        <User className="w-6 h-6 text-white" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="font-semibold text-sm truncate"
+                        style={{ color: colors.text }}
+                      >
+                        {userInfo.full_name}
+                      </p>
+                      <p
+                        className="text-xs truncate"
+                        style={{ color: colors.textSecondary }}
+                      >
+                        {userInfo.email}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    className="mb-4 p-3 rounded-xl text-xs sm:text-sm text-center flex items-center justify-center gap-2"
+                    style={{
+                      backgroundColor: `${colors.error}18`,
+                      border: `1px solid ${colors.error}45`,
+                      color: colors.error,
+                    }}
+                  >
+                    <Shield className="w-4 h-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleVerifyOTP} className="space-y-5">
+                  <div>
+                    <label
+                      className="block text-xs font-medium text-center mb-2.5"
+                      style={{ color: colors.textSecondary }}
+                    >
+                      Código de verificación
+                    </label>
+                    <div className="grid grid-cols-6 gap-2">
+                      {otpDigits.map((digit, idx) => (
+                        <input
+                          key={idx}
+                          ref={(el) => {
+                            inputRefs.current[idx] = el;
+                          }}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={digit}
+                          onChange={(e) => handleDigitChange(idx, e.target.value)}
+                          onKeyDown={(e) => handleDigitKeyDown(idx, e)}
+                          aria-label={`Dígito ${idx + 1} del código OTP`}
+                          className="h-12 rounded-xl text-center text-lg font-bold tabular-nums focus:outline-none transition-all"
+                          style={{
+                            backgroundColor: `${colors.background}d9`,
+                            border: `1.5px solid ${
+                              error
+                                ? colors.error
+                                : digit
+                                ? colors.primary
+                                : colors.border
+                            }`,
+                            color: colors.text,
+                            boxShadow: digit
+                              ? `0 0 10px ${colors.primary}26`
+                              : 'none',
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <NeonButton
+                    type="submit"
+                    loading={loading}
+                    fullWidth
+                    variant="primary"
+                  >
+                    <CheckCircle className="w-4 h-4 mr-2" />
+                    Verificar y acceder
+                  </NeonButton>
+
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={handleResendOTP}
+                      disabled={!canResend || loading}
+                      className="text-xs sm:text-sm font-medium hover:underline disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                      style={{ color: colors.primary }}
+                    >
+                      {canResend ? (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          Reenviar código
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3.5 h-3.5" />
+                          Reenviar código en {countdown}s
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep('email');
+                        setError('');
+                        setOtpDigits(Array(OTP_LENGTH).fill(''));
+                      }}
+                      className="text-xs transition-colors inline-flex items-center gap-1.5 hover:underline"
+                      style={{ color: colors.textSecondary }}
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      Usar otro correo
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
       </div>
 
       {/* MODAL DE VERIFICACIÓN 2FA */}
@@ -428,14 +734,12 @@ const LoginOTPPage: React.FC = () => {
       />
 
       {/* Modal de bienvenida */}
-      <WelcomeModal 
-        isOpen={showWelcome} 
+      <WelcomeModal
+        isOpen={showWelcome}
         onClose={handleWelcomeClose}
         userData={loggedUser}
         autoCloseSeconds={5}
       />
     </>
   );
-};
-
-export default LoginOTPPage;
+}

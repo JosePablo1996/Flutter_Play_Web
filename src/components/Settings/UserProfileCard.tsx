@@ -1,73 +1,93 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { profileApi } from '../../services/api';
 import { motion } from 'framer-motion';
 import type { User } from '../../types';
-import { 
-  Shield, 
-  CheckCircle, 
-  Sparkles, 
-  Mail, 
-  DollarSign, 
-  Target,
-  Crown,
+import {
   ShieldCheck,
-  UserCircle
+  Sparkles,
+  Mail,
+  Crown,
+  BadgeCheck,
+  UserCircle,
 } from 'lucide-react';
 
 interface UserProfileCardProps {
   onNavigateToProfile?: () => void;
 }
 
-const UserProfileCard: React.FC<UserProfileCardProps> = ({ onNavigateToProfile }) => {
+type ExtendedUser = User & {
+  email_verified?: boolean;
+  is_verified?: boolean;
+  two_factor_enabled?: boolean;
+};
+
+const VERIFIED_BLUE = '#3B82F6';
+const ADMIN_GOLD = '#F59E0B';
+const PROTECTED_EMERALD = '#10B981';
+
+export default function UserProfileCard({
+  onNavigateToProfile,
+}: UserProfileCardProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  useTheme();
-  const [profile, setProfile] = useState<User | null>(null);
+  const { colors } = useTheme();
+  const [profile, setProfile] = useState<ExtendedUser | null>(null);
   const [avatarError, setAvatarError] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const loadProfile = async () => {
       try {
         const response = await profileApi.get();
-        setProfile(response.data);
+        if (active) {
+          setProfile(response.data as ExtendedUser);
+          setAvatarError(false);
+        }
       } catch (error) {
         console.error('Error loading profile:', error);
       }
     };
     loadProfile();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const userRole = profile?.role || user?.role || 'user';
   const isAdmin = userRole === 'admin';
-  const isVerified = user?.email !== undefined || profile?.email !== undefined;
+  const authUser = user as ExtendedUser | null;
+
+  const isVerified = Boolean(
+    profile?.email_verified ??
+      profile?.is_verified ??
+      authUser?.email_verified ??
+      authUser?.is_verified ??
+      Boolean(user?.email || profile?.email)
+  );
+
+  const isProtected = Boolean(
+    profile?.two_factor_enabled ?? authUser?.two_factor_enabled ?? true
+  );
 
   const getFullName = (): string => {
-    return profile?.full_name || user?.full_name || user?.email?.split('@')[0] || 'Usuario';
+    return (
+      profile?.full_name ||
+      user?.full_name ||
+      user?.email?.split('@')[0] ||
+      'Usuario'
+    );
   };
 
   const getUserEmail = (): string => {
     return user?.email || profile?.email || 'usuario@email.com';
   };
 
-  const getAvatarUrl = (): string | null => {
-    if (profile?.avatar_url && !avatarError) {
-      return profile.avatar_url;
-    }
-    return null;
-  };
-
-  const getCurrencySymbol = (): string => {
-    const currency = profile?.currency || user?.currency || 'USD';
-    return currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '$';
-  };
-
-  const avatarUrl = getAvatarUrl();
-  const currencySymbol = getCurrencySymbol();
-  const monthlyBudget = profile?.monthly_budget || user?.monthly_budget || 1000;
-  const userCurrency = profile?.currency || user?.currency || 'USD';
+  const avatarUrl =
+    profile?.avatar_url && !avatarError ? profile.avatar_url : null;
+  const accentRing = isAdmin ? ADMIN_GOLD : colors.primary;
 
   const handleNavigateToProfile = () => {
     if (onNavigateToProfile) {
@@ -77,156 +97,183 @@ const UserProfileCard: React.FC<UserProfileCardProps> = ({ onNavigateToProfile }
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleNavigateToProfile();
+    }
+  };
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
-      className="relative overflow-hidden rounded-2xl shadow-2xl mb-4 cursor-pointer group"
+      transition={{ duration: 0.28 }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Abrir perfil de ${getFullName()}`}
+      onKeyDown={handleKeyDown}
+      className="relative overflow-hidden rounded-3xl shadow-2xl mb-4 cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+      style={{
+        border: `1px solid ${
+          isAdmin ? 'rgba(245, 158, 11, 0.38)' : colors.border
+        }`,
+      }}
       onClick={handleNavigateToProfile}
     >
-      {/* Fondo con gradiente moderno */}
-      <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900" />
-      
-      {/* Patrón de fondo decorativo */}
-      <div className="absolute inset-0 opacity-10">
-        <div className="absolute top-0 left-0 w-72 h-72 bg-purple-500 rounded-full filter blur-3xl" />
-        <div className="absolute bottom-0 right-0 w-72 h-72 bg-blue-500 rounded-full filter blur-3xl" />
-      </div>
-
-      {/* Efecto de brillo al hover */}
-      <div 
-        className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none"
+      {/* Fondo panorámico con gradiente */}
+      <div
+        className="absolute inset-0"
         style={{
-          background: 'radial-gradient(circle at 50% 50%, rgba(255,255,255,0.1) 0%, transparent 70%)',
+          background: `linear-gradient(135deg, #090d16 0%, ${colors.surface} 52%, #111827 100%)`,
         }}
       />
 
-      <div className="relative px-6 py-6">
+      {/* Destellos decorativos */}
+      <div className="absolute inset-0 opacity-20 pointer-events-none">
+        <div
+          className="absolute -top-12 -left-10 w-64 h-64 rounded-full blur-3xl"
+          style={{ backgroundColor: accentRing }}
+        />
+        <div
+          className="absolute -bottom-14 -right-10 w-64 h-64 rounded-full blur-3xl"
+          style={{ backgroundColor: colors.secondary }}
+        />
+      </div>
+
+      {/* Brillo sutil al hover */}
+      <div
+        className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 25%, rgba(255,255,255,0.09) 0%, transparent 68%)',
+        }}
+      />
+
+      <div className="relative px-6 py-7">
         <div className="flex flex-col items-center text-center">
-          {/* Avatar con badges inferiores */}
-          <div className="relative flex-shrink-0 mb-3">
-            {/* Anillo exterior brillante */}
-            <div className="absolute -inset-1 rounded-full bg-gradient-to-r from-purple-500 to-pink-500 opacity-75 blur-sm group-hover:opacity-100 transition-opacity duration-300" />
-            
-            {/* Avatar */}
-            <div 
-              className="relative w-24 h-24 rounded-full flex items-center justify-center shadow-xl overflow-hidden transition-transform duration-300 group-hover:scale-105 border-4 border-white/20"
-              style={{ 
-                background: 'linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,255,255,0.85))',
+          {/* Avatar */}
+          <div className="relative flex-shrink-0 mb-4">
+            <div
+              className="absolute -inset-1.5 rounded-full opacity-55 blur-md group-hover:opacity-85 transition-opacity duration-300"
+              style={{
+                background: isAdmin
+                  ? `linear-gradient(135deg, #FBBF24, ${ADMIN_GOLD})`
+                  : `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+              }}
+            />
+
+            <div
+              className="relative w-24 h-24 rounded-full flex items-center justify-center shadow-xl overflow-hidden transition-transform duration-300 group-hover:scale-105 border-[3px]"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(255,255,255,0.95), rgba(226,232,240,0.88))',
+                borderColor: accentRing,
               }}
             >
               {avatarUrl ? (
                 <img
                   src={avatarUrl}
                   alt={`Avatar de ${getFullName()}`}
-                  className="w-full h-full object-cover"
+                  decoding="async"
+                  className="w-full h-full object-cover object-[50%_20%]"
                   onError={() => setAvatarError(true)}
                 />
               ) : (
-                <UserCircle className="w-16 h-16 text-purple-600" strokeWidth={1.5} />
+                <UserCircle
+                  className="w-16 h-16 text-slate-700"
+                  strokeWidth={1.5}
+                />
               )}
             </div>
 
-            {/* Badge de verificación - inferior izquierda (solo ícono) */}
             {isVerified && (
-              <div className="absolute -bottom-1 -left-2">
-                <div 
-                  className="flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-r from-green-500 to-green-600 shadow-lg border border-green-300/50"
-                  aria-label="Cuenta verificada"
-                >
-                  <CheckCircle className="w-3 h-3 text-white" />
-                </div>
+              <div
+                className="absolute -bottom-1 -left-1.5 flex items-center justify-center w-7 h-7 rounded-full shadow-lg border-2"
+                style={{
+                  background: `linear-gradient(135deg, #60A5FA, ${VERIFIED_BLUE})`,
+                  borderColor: colors.surface,
+                  boxShadow: '0 6px 14px rgba(59, 130, 246, 0.45)',
+                }}
+                aria-label="Cuenta verificada"
+                title="Cuenta verificada"
+              >
+                <BadgeCheck className="w-4 h-4 text-white" />
               </div>
             )}
 
-            {/* Badge de administrador - inferior derecha (solo ícono) */}
             {isAdmin && (
-              <div className="absolute -bottom-1 -right-2">
-                <div 
-                  className="flex items-center justify-center w-5 h-5 rounded-full bg-gradient-to-r from-amber-500 to-yellow-500 shadow-lg border border-amber-300/50"
-                  aria-label="Administrador"
-                >
-                  <Crown className="w-3 h-3 text-white" />
-                </div>
+              <div
+                className="absolute -bottom-1 -right-1.5 flex items-center justify-center w-7 h-7 rounded-full shadow-lg border-2"
+                style={{
+                  background: `linear-gradient(135deg, #FBBF24, ${ADMIN_GOLD})`,
+                  borderColor: colors.surface,
+                  boxShadow: '0 6px 14px rgba(245, 158, 11, 0.45)',
+                }}
+                aria-label="Administrador"
+                title="Administrador"
+              >
+                <Crown className="w-4 h-4 text-slate-950" />
               </div>
             )}
           </div>
 
           {/* Nombre */}
-          <h2 className="font-bold text-xl mb-1 text-white drop-shadow-lg">
+          <h2 className="font-bold text-xl tracking-tight text-white truncate max-w-full">
             {getFullName()}
           </h2>
 
-          {/* Email */}
-          <div className="flex items-center justify-center gap-2 mb-4">
-            <Mail className="w-4 h-4 text-purple-300" />
-            <p className="text-sm text-purple-200">
-              {getUserEmail()}
-            </p>
+          {/* Correo */}
+          <div className="flex items-center justify-center gap-1.5 mt-1 mb-4 max-w-full text-slate-300">
+            <Mail className="w-3.5 h-3.5 shrink-0 opacity-80" />
+            <p className="text-sm truncate">{getUserEmail()}</p>
           </div>
 
-          {/* Estadísticas rápidas centradas */}
-          <div className="flex gap-2 mb-4">
-            {/* Moneda */}
-            <div 
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg backdrop-blur-md bg-white/10 border border-white/20"
-              aria-label="Moneda"
-            >
-              <DollarSign className="w-3.5 h-3.5 text-purple-300" />
-              <span className="text-sm font-semibold text-white">
-                {userCurrency}
-              </span>
-            </div>
+          {/* Separador */}
+          <div className="w-full h-px mb-4 bg-gradient-to-r from-transparent via-white/20 to-transparent" />
 
-            {/* Presupuesto */}
-            <div 
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg backdrop-blur-md bg-white/10 border border-white/20"
-              aria-label="Presupuesto mensual"
-            >
-              <Target className="w-3.5 h-3.5 text-purple-300" />
-              <span className="text-sm font-semibold text-white">
-                {currencySymbol}{monthlyBudget.toFixed(0)}
-              </span>
-            </div>
-
-            {/* Protegida - con color verde */}
-            <div 
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg backdrop-blur-md bg-green-500/20 border border-green-400/40 shadow-lg"
-              aria-label="Cuenta protegida"
-            >
-              <Shield className="w-3.5 h-3.5 text-green-300" />
-              <span className="text-sm font-semibold text-green-100">
-                Protegida
-              </span>
-            </div>
-          </div>
-
-          {/* Separador decorativo */}
-          <div className="w-full h-px my-2 bg-gradient-to-r from-transparent via-purple-400/50 to-transparent" />
-
-          {/* Badges de estado - versión completa */}
-          <div className="flex flex-wrap justify-center gap-2 mt-2">
-            {isVerified && (
-              <div 
-                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-green-500/20 backdrop-blur-md border border-green-400/40"
+          {/* Badges: Protegida, Cuenta verificada y Administrador */}
+          <div className="flex flex-wrap justify-center gap-2">
+            {isProtected && (
+              <div
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md border"
+                style={{
+                  backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                  borderColor: 'rgba(16, 185, 129, 0.45)',
+                }}
               >
-                <ShieldCheck className="w-4 h-4 text-green-300" />
-                <span className="text-xs font-semibold text-green-100">
+                <ShieldCheck
+                  className="w-3.5 h-3.5"
+                  style={{ color: PROTECTED_EMERALD }}
+                />
+                <span className="text-xs font-semibold text-emerald-200">
+                  Protegida
+                </span>
+              </div>
+            )}
+
+            {isVerified && (
+              <div
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md border"
+                style={{
+                  backgroundColor: 'rgba(59, 130, 246, 0.16)',
+                  borderColor: 'rgba(59, 130, 246, 0.45)',
+                }}
+              >
+                <BadgeCheck className="w-3.5 h-3.5 text-blue-400" />
+                <span className="text-xs font-semibold text-blue-200">
                   Cuenta verificada
                 </span>
               </div>
             )}
 
             {isAdmin && (
-              <div 
-                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/20 backdrop-blur-md border border-amber-400/40"
-              >
-                <Crown className="w-4 h-4 text-amber-300" />
-                <span className="text-xs font-bold text-amber-100">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/20 to-yellow-500/20 backdrop-blur-md border border-amber-400/50 shadow-sm">
+                <Crown className="w-3.5 h-3.5 text-amber-400" />
+                <span className="text-xs font-bold bg-gradient-to-r from-amber-300 to-yellow-200 bg-clip-text text-transparent">
                   Administrador
                 </span>
-                <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
+                <Sparkles className="w-3 h-3 text-yellow-300" />
               </div>
             )}
           </div>
@@ -234,6 +281,4 @@ const UserProfileCard: React.FC<UserProfileCardProps> = ({ onNavigateToProfile }
       </div>
     </motion.div>
   );
-};
-
-export default UserProfileCard;
+}

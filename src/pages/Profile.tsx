@@ -5,12 +5,12 @@ import { profileApi } from '../services/api';
 import storageService from '../services/storage';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { User } from '../types';
-import { 
-  UserIcon, 
-  DollarSign, 
-  Target, 
-  Camera, 
-  Save, 
+import {
+  UserIcon,
+  DollarSign,
+  Target,
+  Camera,
+  Save,
   CheckCircle,
   Shield,
   TrendingUp,
@@ -19,7 +19,8 @@ import {
   Crown,
   Star,
   Sparkles,
-  Verified
+  BadgeCheck,
+  Mail,
 } from 'lucide-react';
 
 // Monedas soportadas
@@ -34,7 +35,7 @@ const currencies = [
   { code: 'GTQ', symbol: 'Q', name: 'Quetzal Guatemalteco' },
 ];
 
-const ProfilePage: React.FC = () => {
+export default function ProfilePage() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const [profile, setProfile] = useState<User | null>(null);
@@ -46,10 +47,10 @@ const ProfilePage: React.FC = () => {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [formData, setFormData] = useState({
     full_name: '',
     student_id: '',
@@ -57,18 +58,26 @@ const ProfilePage: React.FC = () => {
     currency: 'USD',
     monthly_budget: 1000,
   });
-  
+
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Obtener el rol correctamente desde el perfil o contexto
   const userRole = profile?.role || user?.role || 'user';
   const isAdmin = userRole === 'admin';
+  const isVerified = Boolean(
+    (profile as (User & { email_verified?: boolean; is_verified?: boolean }) | null)
+      ?.email_verified ??
+      (profile as (User & { is_verified?: boolean }) | null)?.is_verified ??
+      true
+  );
 
   const loadProfile = useCallback(async () => {
     try {
       setLoading(true);
       const response = await profileApi.get();
       setProfile(response.data);
+      setAvatarError(false);
+      setBannerError(false);
       setFormData({
         full_name: response.data.full_name || '',
         student_id: response.data.student_id || '',
@@ -96,21 +105,25 @@ const ProfilePage: React.FC = () => {
     };
   }, [loadProfile]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       [name]: name === 'monthly_budget' ? parseFloat(value) || 0 : value,
-    });
+    }));
     if (errors[name]) {
-      setErrors({ ...errors, [name]: '' });
+      setErrors((prev) => ({ ...prev, [name]: '' }));
     }
   };
 
   const validate = () => {
     const newErrors: Record<string, string> = {};
-    if (!formData.full_name) newErrors.full_name = 'El nombre es requerido';
-    if (formData.monthly_budget < 0) newErrors.monthly_budget = 'El presupuesto no puede ser negativo';
+    if (!formData.full_name.trim()) newErrors.full_name = 'El nombre es requerido';
+    if (formData.monthly_budget < 0) {
+      newErrors.monthly_budget = 'El presupuesto no puede ser negativo';
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -134,12 +147,13 @@ const ProfilePage: React.FC = () => {
   };
 
   const handleCancel = () => {
+    setErrors({});
     loadProfile();
     setIsEditing(false);
   };
 
   const handleAvatarClick = () => {
-    if (isEditing) {
+    if (isEditing && !uploadingAvatar) {
       fileInputRef.current?.click();
     }
   };
@@ -162,6 +176,7 @@ const ProfilePage: React.FC = () => {
     try {
       const avatarUrl = await storageService.uploadAvatar(file, user.id);
       if (avatarUrl) {
+        setAvatarError(false);
         await loadProfile();
       } else {
         alert('Error al subir el avatar');
@@ -176,7 +191,7 @@ const ProfilePage: React.FC = () => {
   };
 
   const handleBannerClick = () => {
-    if (isEditing) {
+    if (isEditing && !uploadingBanner) {
       bannerInputRef.current?.click();
     }
   };
@@ -199,6 +214,7 @@ const ProfilePage: React.FC = () => {
     try {
       const bannerUrl = await storageService.uploadBanner(file, user.id);
       if (bannerUrl) {
+        setBannerError(false);
         await loadProfile();
       } else {
         alert('Error al subir el banner');
@@ -213,12 +229,13 @@ const ProfilePage: React.FC = () => {
   };
 
   const getInitials = () => {
-    const name = formData.full_name || user?.full_name || user?.email?.split('@')[0] || 'U';
+    const name =
+      formData.full_name || user?.full_name || user?.email?.split('@')[0] || 'U';
     return name.charAt(0).toUpperCase();
   };
 
   const getCurrencySymbol = (code: string) => {
-    const currency = currencies.find(c => c.code === code);
+    const currency = currencies.find((c) => c.code === code);
     return currency?.symbol || '$';
   };
 
@@ -241,9 +258,15 @@ const ProfilePage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: colors.background }}>
+      <div
+        className="min-h-screen flex items-center justify-center"
+        style={{ backgroundColor: colors.background }}
+      >
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-t-transparent rounded-full animate-spin mx-auto mb-4" style={{ borderColor: colors.primary }} />
+          <div
+            className="w-16 h-16 border-4 border-t-transparent rounded-full animate-spin mx-auto mb-4"
+            style={{ borderColor: colors.primary }}
+          />
           <p style={{ color: colors.textSecondary }}>Cargando perfil...</p>
         </div>
       </div>
@@ -255,7 +278,7 @@ const ProfilePage: React.FC = () => {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="min-h-screen pb-8"
+      className="min-h-screen pb-10"
       style={{ backgroundColor: colors.background }}
     >
       {/* Inputs ocultos para archivos */}
@@ -276,169 +299,269 @@ const ProfilePage: React.FC = () => {
         aria-label="Seleccionar banner"
       />
 
-      {/* Banner */}
-      <div 
-        className="relative w-full h-48 md:h-64 overflow-hidden cursor-pointer group"
-        onClick={handleBannerClick}
-      >
-        {profile?.banner_url && !bannerError ? (
-          <img
-            src={profile.banner_url}
-            alt="Banner"
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            onError={() => setBannerError(true)}
-          />
-        ) : (
-          <div 
-            className="w-full h-full transition-transform duration-500 group-hover:scale-105"
-            style={{ background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})` }}
+      <div className="max-w-5xl mx-auto px-4 pt-4">
+        {/* Hero panorámico y apaisado */}
+        <div
+          className="rounded-3xl overflow-hidden shadow-2xl"
+          style={{
+            background: `linear-gradient(180deg, ${colors.surface}f2 0%, ${colors.background}fa 100%)`,
+            border: `1px solid ${isAdmin ? 'rgba(245, 158, 11, 0.35)' : colors.border}`,
+          }}
+        >
+          {/* Banner */}
+          <div
+            className={`relative w-full aspect-[24/9] min-h-[200px] max-h-[320px] overflow-hidden group ${
+              isEditing ? 'cursor-pointer' : ''
+            }`}
+            onClick={handleBannerClick}
           >
-            <div className="absolute top-[-40px] right-[-40px] w-32 h-32 rounded-full opacity-20" style={{ backgroundColor: '#ffffff' }} />
-            <div className="absolute bottom-[-30px] left-[-30px] w-28 h-28 rounded-full opacity-10" style={{ backgroundColor: '#ffffff' }} />
-          </div>
-        )}
-        
-        {/* Overlay para editar banner */}
-        {isEditing && (
-          <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-            <div className="flex flex-col items-center gap-2 text-white">
-              {uploadingBanner ? (
-                <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <>
-                  <Camera className="w-8 h-8" />
-                  <span className="text-sm">Cambiar banner</span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Avatar - Solapa sobre el banner */}
-      <div className="relative px-4">
-        <div className="flex justify-center -mt-16 mb-4">
-          <div className="relative group">
-            <div 
-              className={`w-28 h-28 md:w-32 md:h-32 rounded-full border-4 shadow-xl overflow-hidden cursor-pointer transition-transform duration-300 group-hover:scale-105`}
-              style={{
-                background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
-                borderColor: colors.surface
-              }}
-              onClick={handleAvatarClick}
-            >
-              {uploadingAvatar ? (
-                <div className="w-full h-full flex items-center justify-center">
-                  <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                </div>
-              ) : profile?.avatar_url && !avatarError ? (
-                <img
-                  src={profile.avatar_url}
-                  alt="Avatar"
-                  className="w-full h-full object-cover"
-                  onError={() => setAvatarError(true)}
-                />
-              ) : (
-                <span className="text-4xl md:text-5xl text-white font-bold">
-                  {getInitials()}
-                </span>
-              )}
-            </div>
-            
-            {/* Botón de edición de avatar */}
-            {isEditing && !uploadingAvatar && (
-              <button 
-                onClick={handleAvatarClick}
-                className="absolute bottom-0 right-0 rounded-full p-1.5 border-2 shadow-lg hover:scale-110 transition-transform"
-                style={{ backgroundColor: colors.primary, borderColor: colors.surface }}
-                aria-label="Cambiar avatar"
-                title="Cambiar avatar"
+            {profile?.banner_url && !bannerError ? (
+              <img
+                src={profile.banner_url}
+                alt="Banner"
+                decoding="async"
+                className="w-full h-full object-cover object-[50%_42%] transition-transform duration-500 group-hover:scale-[1.02]"
+                onError={() => setBannerError(true)}
+              />
+            ) : (
+              <div
+                className="w-full h-full transition-transform duration-500 group-hover:scale-[1.02]"
+                style={{
+                  background: `linear-gradient(125deg, ${colors.primary}, ${colors.secondary}, #0f172a)`,
+                }}
               >
-                <Camera className="w-4 h-4 text-white" />
-              </button>
+                <div
+                  className="absolute -top-12 -right-8 w-56 h-56 rounded-full opacity-20"
+                  style={{ backgroundColor: '#ffffff' }}
+                />
+                <div
+                  className="absolute -bottom-16 -left-10 w-60 h-44 rounded-full opacity-15"
+                  style={{ backgroundColor: '#000000' }}
+                />
+              </div>
             )}
-            
-            {/* Badge de administrador en el avatar */}
-            {isAdmin && (
-              <div className="absolute -bottom-1 -right-1 bg-gradient-to-r from-amber-500 to-yellow-500 rounded-full p-1.5 border-2 shadow-lg" style={{ borderColor: colors.surface }}>
-                <Crown className="w-3 h-3 text-white" />
+
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: `linear-gradient(to bottom, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.28) 65%, ${colors.surface}e6 100%)`,
+              }}
+            />
+
+            {/* Overlay para editar banner */}
+            {isEditing && (
+              <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex flex-col items-center gap-2 text-white px-4 py-2 rounded-2xl bg-black/45 backdrop-blur-sm">
+                  {uploadingBanner ? (
+                    <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <>
+                      <Camera className="w-7 h-7" />
+                      <span className="text-sm font-medium">Cambiar banner</span>
+                    </>
+                  )}
+                </div>
               </div>
             )}
           </div>
-        </div>
 
-        {/* Información del usuario */}
-        <div className="text-center mb-6">
-          {isEditing ? (
-            <input
-              type="text"
-              name="full_name"
-              value={formData.full_name}
-              onChange={handleChange}
-              className="text-center text-xl md:text-2xl font-bold bg-transparent border-b focus:outline-none px-2 py-1"
-              style={{ color: colors.text, borderColor: colors.primary }}
-              placeholder="Tu nombre"
-              aria-label="Nombre completo"
-            />
-          ) : (
-            <h1 className="text-xl md:text-2xl font-bold" style={{ color: colors.text }}>
-              {formData.full_name || user?.full_name || 'Usuario'}
-            </h1>
-          )}
-          <p className="text-sm mt-1" style={{ color: colors.textSecondary }}>{user?.email}</p>
-          <p className="text-xs mt-1" style={{ color: colors.primary }}>
-            Miembro desde {formatDate(profile?.created_at)}
-          </p>
-          
-          {/* Badges - Versión mejorada */}
-          <div className="flex flex-wrap justify-center gap-2 mt-3">
-            {/* Badge de cuenta verificada */}
-            <motion.div 
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ delay: 0.1 }}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full"
-              style={{ backgroundColor: `${colors.success}15` }}
-            >
-              <Verified className="w-3.5 h-3.5" style={{ color: colors.success }} />
-              <span className="text-xs font-medium" style={{ color: colors.success }}>Cuenta verificada</span>
-            </motion.div>
-            
-            {/* Badge de administrador - Decorativo */}
-            {isAdmin && (
-              <motion.div 
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ delay: 0.2 }}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500/20 to-yellow-500/20 border border-amber-500/50 shadow-lg shadow-amber-500/20"
-              >
-                <div className="relative">
-                  <Crown className="w-3.5 h-3.5 text-amber-500" />
-                  <Sparkles className="w-2 h-2 absolute -top-1 -right-1 text-yellow-400" />
+          {/* Cuerpo centrado del hero */}
+          <div className="relative px-4 md:px-8 pb-8">
+            {/* Avatar circular centrado sobre el banner */}
+            <div className="flex justify-center -mt-16 md:-mt-20 mb-5">
+              <div className="relative group">
+                <div
+                  className={`w-32 h-32 md:w-36 md:h-36 rounded-full border-4 overflow-hidden transition-transform duration-300 group-hover:scale-[1.03] ${
+                    isEditing ? 'cursor-pointer' : ''
+                  }`}
+                  style={{
+                    background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+                    borderColor: colors.surface,
+                    boxShadow: isAdmin
+                      ? '0 18px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(245, 158, 11, 0.35)'
+                      : '0 18px 36px rgba(0, 0, 0, 0.45)',
+                  }}
+                  onClick={handleAvatarClick}
+                >
+                  {uploadingAvatar ? (
+                    <div className="w-full h-full flex items-center justify-center bg-black/35">
+                      <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    </div>
+                  ) : profile?.avatar_url && !avatarError ? (
+                    <img
+                      src={profile.avatar_url}
+                      alt="Avatar"
+                      decoding="async"
+                      className="w-full h-full object-cover object-[50%_18%]"
+                      onError={() => setAvatarError(true)}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <span className="text-4xl md:text-5xl text-white font-bold">
+                        {getInitials()}
+                      </span>
+                    </div>
+                  )}
                 </div>
-                <span className="text-xs font-bold bg-gradient-to-r from-amber-500 to-yellow-500 bg-clip-text text-transparent">
-                  Administrador
-                </span>
-                <Star className="w-2.5 h-2.5 text-amber-500" />
-              </motion.div>
-            )}
+
+                {/* Palomita de verificado en el avatar */}
+                {isVerified && (
+                  <div
+                    className="absolute bottom-1 left-1 w-10 h-10 rounded-full flex items-center justify-center border-[3px] shadow-xl"
+                    style={{
+                      background:
+                        'linear-gradient(135deg, #60a5fa 0%, #2563eb 100%)',
+                      borderColor: colors.surface,
+                      boxShadow: '0 8px 18px rgba(37, 99, 235, 0.45)',
+                    }}
+                    title="Cuenta verificada"
+                    aria-label="Cuenta verificada"
+                  >
+                    <BadgeCheck className="w-5 h-5 text-white" />
+                  </div>
+                )}
+
+                {/* Botón de cámara en modo edición o corona de admin */}
+                {isEditing && !uploadingAvatar ? (
+                  <button
+                    type="button"
+                    onClick={handleAvatarClick}
+                    className="absolute bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center border-[3px] shadow-xl hover:scale-110 transition-transform"
+                    style={{
+                      backgroundColor: colors.primary,
+                      borderColor: colors.surface,
+                    }}
+                    aria-label="Cambiar avatar"
+                    title="Cambiar avatar"
+                  >
+                    <Camera className="w-4 h-4 text-black" />
+                  </button>
+                ) : (
+                  isAdmin && (
+                    <div
+                      className="absolute bottom-1 right-1 w-10 h-10 rounded-full flex items-center justify-center border-[3px] shadow-xl"
+                      style={{
+                        background:
+                          'linear-gradient(135deg, #fbbf24 0%, #d97706 100%)',
+                        borderColor: colors.surface,
+                        boxShadow: '0 8px 18px rgba(245, 158, 11, 0.45)',
+                      }}
+                      title="Administrador"
+                      aria-label="Administrador"
+                    >
+                      <Crown className="w-4 h-4 text-slate-950" />
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+
+            {/* Información del usuario centrada */}
+            <div className="text-center max-w-xl mx-auto">
+              {isEditing ? (
+                <input
+                  type="text"
+                  name="full_name"
+                  value={formData.full_name}
+                  onChange={handleChange}
+                  className="text-center text-xl md:text-2xl font-bold bg-transparent border-b focus:outline-none px-3 py-1 w-full"
+                  style={{ color: colors.text, borderColor: colors.primary }}
+                  placeholder="Tu nombre"
+                  aria-label="Nombre completo"
+                />
+              ) : (
+                <h1
+                  className="text-xl md:text-2xl font-bold tracking-tight"
+                  style={{ color: colors.text }}
+                >
+                  {formData.full_name || user?.full_name || 'Usuario'}
+                </h1>
+              )}
+
+              <div
+                className="inline-flex items-center justify-center gap-1.5 text-sm mt-1.5"
+                style={{ color: colors.textSecondary }}
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                <span className="truncate">{user?.email}</span>
+              </div>
+
+              <p className="text-xs mt-1" style={{ color: colors.primary }}>
+                Miembro desde {formatDate(profile?.created_at)}
+              </p>
+
+              {/* Badges */}
+              <div className="flex flex-wrap justify-center gap-2 mt-4">
+                {isVerified && (
+                  <motion.div
+                    initial={{ scale: 0.9, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ delay: 0.08 }}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full border"
+                    style={{
+                      backgroundColor: 'rgba(59, 130, 246, 0.14)',
+                      borderColor: 'rgba(59, 130, 246, 0.42)',
+                    }}
+                  >
+                    <BadgeCheck className="w-3.5 h-3.5 text-blue-400" />
+                    <span className="text-xs font-semibold text-blue-300">
+                      Cuenta verificada
+                    </span>
+                  </motion.div>
+                )}
+
+                {isAdmin && (
+                  <motion.div
+                    initial={{ scale: 0.9, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ delay: 0.16 }}
+                    className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-amber-500/20 to-yellow-500/20 border border-amber-500/50 shadow-lg shadow-amber-500/15"
+                  >
+                    <div className="relative">
+                      <Crown className="w-3.5 h-3.5 text-amber-400" />
+                      <Sparkles className="w-2 h-2 absolute -top-1 -right-1 text-yellow-300" />
+                    </div>
+                    <span className="text-xs font-bold bg-gradient-to-r from-amber-400 to-yellow-300 bg-clip-text text-transparent">
+                      Administrador
+                    </span>
+                    <Star className="w-2.5 h-2.5 text-amber-400" />
+                  </motion.div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Tarjeta de información personal */}
-        <div className="rounded-2xl p-6 mb-6 backdrop-blur-sm" style={{ backgroundColor: `${colors.surface}cc`, border: `1px solid ${colors.border}` }}>
-          <div className="flex items-center justify-between mb-4">
+        <div
+          className="rounded-2xl p-6 mt-6 mb-6 backdrop-blur-sm"
+          style={{
+            backgroundColor: `${colors.surface}cc`,
+            border: `1px solid ${colors.border}`,
+          }}
+        >
+          <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${colors.primary}20` }}>
+              <div
+                className="w-8 h-8 rounded-lg flex items-center justify-center"
+                style={{ backgroundColor: `${colors.primary}20` }}
+              >
                 <UserIcon className="w-4 h-4" style={{ color: colors.primary }} />
               </div>
-              <h2 className="text-lg font-bold" style={{ color: colors.text }}>Información Personal</h2>
+              <h2 className="text-lg font-bold" style={{ color: colors.text }}>
+                Información Personal
+              </h2>
             </div>
+
             {!isEditing ? (
               <button
+                type="button"
                 onClick={() => setIsEditing(true)}
                 className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                style={{ border: `1px solid ${colors.primary}30`, color: colors.primary }}
+                style={{
+                  border: `1px solid ${colors.primary}30`,
+                  color: colors.primary,
+                }}
                 aria-label="Editar perfil"
               >
                 Editar
@@ -446,21 +569,36 @@ const ProfilePage: React.FC = () => {
             ) : (
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={handleCancel}
                   className="px-3 py-1.5 rounded-lg text-sm transition-colors"
-                  style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
+                  style={{
+                    border: `1px solid ${colors.border}`,
+                    color: colors.textSecondary,
+                  }}
                   aria-label="Cancelar edición"
                 >
                   Cancelar
                 </button>
                 <button
+                  type="button"
                   onClick={handleSave}
                   disabled={saving}
                   className="px-3 py-1.5 rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1"
-                  style={{ border: `1px solid ${colors.primary}30`, color: colors.primary }}
+                  style={{
+                    border: `1px solid ${colors.primary}30`,
+                    color: colors.primary,
+                  }}
                   aria-label="Guardar cambios"
                 >
-                  {saving ? <div className="w-3 h-3 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: colors.primary }} /> : <Save className="w-3 h-3" />}
+                  {saving ? (
+                    <div
+                      className="w-3 h-3 border-2 border-t-transparent rounded-full animate-spin"
+                      style={{ borderColor: colors.primary }}
+                    />
+                  ) : (
+                    <Save className="w-3 h-3" />
+                  )}
                   Guardar
                 </button>
               </div>
@@ -475,17 +613,33 @@ const ProfilePage: React.FC = () => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 className="mb-4 p-3 rounded-lg flex items-center gap-2"
-                style={{ backgroundColor: `${colors.success}15`, border: `1px solid ${colors.success}30` }}
+                style={{
+                  backgroundColor: `${colors.success}15`,
+                  border: `1px solid ${colors.success}30`,
+                }}
               >
-                <CheckCircle className="w-4 h-4" style={{ color: colors.success }} />
-                <span className="text-sm" style={{ color: colors.success }}>Perfil actualizado correctamente</span>
+                <CheckCircle
+                  className="w-4 h-4"
+                  style={{ color: colors.success }}
+                />
+                <span className="text-sm" style={{ color: colors.success }}>
+                  Perfil actualizado correctamente
+                </span>
               </motion.div>
             )}
           </AnimatePresence>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl p-3" style={{ backgroundColor: `${colors.background}cc` }}>
-              <label className="text-xs mb-1 block" style={{ color: colors.textSecondary }}>Nombre completo</label>
+            <div
+              className="rounded-xl p-3"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <label
+                className="text-xs mb-1 block"
+                style={{ color: colors.textSecondary }}
+              >
+                Nombre completo
+              </label>
               {isEditing ? (
                 <input
                   id="full_name"
@@ -497,13 +651,27 @@ const ProfilePage: React.FC = () => {
                   style={{ color: colors.text }}
                 />
               ) : (
-                <p className="text-sm" style={{ color: colors.text }}>{formData.full_name || 'No especificado'}</p>
+                <p className="text-sm" style={{ color: colors.text }}>
+                  {formData.full_name || 'No especificado'}
+                </p>
               )}
-              {errors.full_name && <p className="text-xs mt-1" style={{ color: colors.error }}>{errors.full_name}</p>}
+              {errors.full_name && (
+                <p className="text-xs mt-1" style={{ color: colors.error }}>
+                  {errors.full_name}
+                </p>
+              )}
             </div>
 
-            <div className="rounded-xl p-3" style={{ backgroundColor: `${colors.background}cc` }}>
-              <label className="text-xs mb-1 block" style={{ color: colors.textSecondary }}>ID de Estudiante</label>
+            <div
+              className="rounded-xl p-3"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <label
+                className="text-xs mb-1 block"
+                style={{ color: colors.textSecondary }}
+              >
+                ID de Estudiante
+              </label>
               {isEditing ? (
                 <input
                   id="student_id"
@@ -516,12 +684,22 @@ const ProfilePage: React.FC = () => {
                   placeholder="Opcional"
                 />
               ) : (
-                <p className="text-sm" style={{ color: colors.text }}>{formData.student_id || 'No especificado'}</p>
+                <p className="text-sm" style={{ color: colors.text }}>
+                  {formData.student_id || 'No especificado'}
+                </p>
               )}
             </div>
 
-            <div className="rounded-xl p-3" style={{ backgroundColor: `${colors.background}cc` }}>
-              <label className="text-xs mb-1 block" style={{ color: colors.textSecondary }}>Universidad</label>
+            <div
+              className="rounded-xl p-3"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <label
+                className="text-xs mb-1 block"
+                style={{ color: colors.textSecondary }}
+              >
+                Universidad
+              </label>
               {isEditing ? (
                 <input
                   id="university"
@@ -534,12 +712,22 @@ const ProfilePage: React.FC = () => {
                   placeholder="Opcional"
                 />
               ) : (
-                <p className="text-sm" style={{ color: colors.text }}>{formData.university || 'No especificada'}</p>
+                <p className="text-sm" style={{ color: colors.text }}>
+                  {formData.university || 'No especificada'}
+                </p>
               )}
             </div>
 
-            <div className="rounded-xl p-3" style={{ backgroundColor: `${colors.background}cc` }}>
-              <label className="text-xs mb-1 block" style={{ color: colors.textSecondary }}>Moneda</label>
+            <div
+              className="rounded-xl p-3"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <label
+                className="text-xs mb-1 block"
+                style={{ color: colors.textSecondary }}
+              >
+                Moneda
+              </label>
               {isEditing ? (
                 <select
                   id="currency"
@@ -551,21 +739,38 @@ const ProfilePage: React.FC = () => {
                   aria-label="Seleccionar moneda"
                 >
                   {currencies.map((curr) => (
-                    <option key={curr.code} value={curr.code} style={{ backgroundColor: colors.surface }}>
+                    <option
+                      key={curr.code}
+                      value={curr.code}
+                      style={{ backgroundColor: colors.surface }}
+                    >
                       {curr.symbol} - {curr.name}
                     </option>
                   ))}
                 </select>
               ) : (
-                <p className="text-sm" style={{ color: colors.text }}>{formData.currency}</p>
+                <p className="text-sm" style={{ color: colors.text }}>
+                  {formData.currency}
+                </p>
               )}
             </div>
 
-            <div className="rounded-xl p-3" style={{ backgroundColor: `${colors.background}cc` }}>
-              <label className="text-xs mb-1 block" style={{ color: colors.textSecondary }}>Presupuesto mensual</label>
+            <div
+              className="rounded-xl p-3"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <label
+                className="text-xs mb-1 block"
+                style={{ color: colors.textSecondary }}
+              >
+                Presupuesto mensual
+              </label>
               {isEditing ? (
                 <div className="relative">
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2" style={{ color: colors.textSecondary }}>
+                  <span
+                    className="absolute left-0 top-1/2 -translate-y-1/2"
+                    style={{ color: colors.textSecondary }}
+                  >
                     {getCurrencySymbol(formData.currency)}
                   </span>
                   <input
@@ -581,27 +786,44 @@ const ProfilePage: React.FC = () => {
                   />
                 </div>
               ) : (
-                <p className="text-sm font-semibold" style={{ color: colors.primary }}>
-                  {getCurrencySymbol(formData.currency)}{formData.monthly_budget.toLocaleString()}
+                <p
+                  className="text-sm font-semibold"
+                  style={{ color: colors.primary }}
+                >
+                  {getCurrencySymbol(formData.currency)}
+                  {formData.monthly_budget.toLocaleString()}
                 </p>
               )}
-              {errors.monthly_budget && <p className="text-xs mt-1" style={{ color: colors.error }}>{errors.monthly_budget}</p>}
+              {errors.monthly_budget && (
+                <p className="text-xs mt-1" style={{ color: colors.error }}>
+                  {errors.monthly_budget}
+                </p>
+              )}
             </div>
 
             {/* Campo de Rol - Versión decorativa */}
-            <div className="rounded-xl p-3 relative overflow-hidden" style={{ backgroundColor: `${colors.background}cc` }}>
-              {/* Efecto de brillo de fondo para admin */}
+            <div
+              className="rounded-xl p-3 relative overflow-hidden"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
               {isAdmin && (
-                <div 
+                <div
                   className="absolute inset-0 opacity-10 pointer-events-none"
                   style={{
                     background: `radial-gradient(circle at 70% 30%, ${colors.warning}, transparent 70%)`,
                   }}
                 />
               )}
-              
-              <label className="text-xs mb-1 block flex items-center gap-1" style={{ color: colors.textSecondary }}>
-                {isAdmin ? <Crown className="w-3 h-3 text-amber-500" /> : <Shield className="w-3 h-3" />}
+
+              <label
+                className="text-xs mb-1 flex items-center gap-1"
+                style={{ color: colors.textSecondary }}
+              >
+                {isAdmin ? (
+                  <Crown className="w-3 h-3 text-amber-500" />
+                ) : (
+                  <Shield className="w-3 h-3" />
+                )}
                 Rol
               </label>
               <div className="flex items-center gap-2">
@@ -623,8 +845,13 @@ const ProfilePage: React.FC = () => {
                   </>
                 ) : (
                   <div className="flex items-center gap-1.5">
-                    <Shield className="w-4 h-4" style={{ color: colors.textSecondary }} />
-                    <span className="text-sm" style={{ color: colors.text }}>Usuario</span>
+                    <Shield
+                      className="w-4 h-4"
+                      style={{ color: colors.textSecondary }}
+                    />
+                    <span className="text-sm" style={{ color: colors.text }}>
+                      Usuario
+                    </span>
                   </div>
                 )}
               </div>
@@ -633,51 +860,106 @@ const ProfilePage: React.FC = () => {
         </div>
 
         {/* Estadísticas de actividad */}
-        <div className="rounded-2xl p-6 mb-6 backdrop-blur-sm" style={{ backgroundColor: `${colors.surface}cc`, border: `1px solid ${colors.border}` }}>
+        <div
+          className="rounded-2xl p-6 backdrop-blur-sm"
+          style={{
+            backgroundColor: `${colors.surface}cc`,
+            border: `1px solid ${colors.border}`,
+          }}
+        >
           <div className="flex items-center gap-2 mb-4">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${colors.primary}20` }}>
-              <TrendingUp className="w-4 h-4" style={{ color: colors.primary }} />
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center"
+              style={{ backgroundColor: `${colors.primary}20` }}
+            >
+              <TrendingUp
+                className="w-4 h-4"
+                style={{ color: colors.primary }}
+              />
             </div>
-            <h2 className="text-lg font-bold" style={{ color: colors.text }}>Estadísticas de actividad</h2>
+            <h2 className="text-lg font-bold" style={{ color: colors.text }}>
+              Estadísticas de actividad
+            </h2>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="rounded-xl p-4 text-center" style={{ backgroundColor: `${colors.background}cc` }}>
-              <div className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style={{ backgroundColor: `${colors.primary}20` }}>
-                <DollarSign className="w-5 h-5" style={{ color: colors.primary }} />
+            <div
+              className="rounded-xl p-4 text-center"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2"
+                style={{ backgroundColor: `${colors.primary}20` }}
+              >
+                <DollarSign
+                  className="w-5 h-5"
+                  style={{ color: colors.primary }}
+                />
               </div>
-              <p className="text-2xl font-bold" style={{ color: colors.text }}>{stats.total}</p>
-              <p className="text-xs" style={{ color: colors.textSecondary }}>Gastos totales</p>
+              <p className="text-2xl font-bold" style={{ color: colors.text }}>
+                {stats.total}
+              </p>
+              <p className="text-xs" style={{ color: colors.textSecondary }}>
+                Gastos totales
+              </p>
             </div>
 
-            <div className="rounded-xl p-4 text-center" style={{ backgroundColor: `${colors.background}cc` }}>
-              <div className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style={{ backgroundColor: `${colors.warning}20` }}>
+            <div
+              className="rounded-xl p-4 text-center"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2"
+                style={{ backgroundColor: `${colors.warning}20` }}
+              >
                 <Target className="w-5 h-5" style={{ color: colors.warning }} />
               </div>
-              <p className="text-2xl font-bold" style={{ color: colors.text }}>{stats.categories}</p>
-              <p className="text-xs" style={{ color: colors.textSecondary }}>Categorías</p>
+              <p className="text-2xl font-bold" style={{ color: colors.text }}>
+                {stats.categories}
+              </p>
+              <p className="text-xs" style={{ color: colors.textSecondary }}>
+                Categorías
+              </p>
             </div>
 
-            <div className="rounded-xl p-4 text-center" style={{ backgroundColor: `${colors.background}cc` }}>
-              <div className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style={{ backgroundColor: `${colors.info}20` }}>
+            <div
+              className="rounded-xl p-4 text-center"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2"
+                style={{ backgroundColor: `${colors.info}20` }}
+              >
                 <Calendar className="w-5 h-5" style={{ color: colors.info }} />
               </div>
-              <p className="text-2xl font-bold" style={{ color: colors.text }}>{stats.thisMonth}</p>
-              <p className="text-xs" style={{ color: colors.textSecondary }}>Gastos este mes</p>
+              <p className="text-2xl font-bold" style={{ color: colors.text }}>
+                {stats.thisMonth}
+              </p>
+              <p className="text-xs" style={{ color: colors.textSecondary }}>
+                Gastos este mes
+              </p>
             </div>
 
-            <div className="rounded-xl p-4 text-center" style={{ backgroundColor: `${colors.background}cc` }}>
-              <div className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2" style={{ backgroundColor: `${colors.success}20` }}>
+            <div
+              className="rounded-xl p-4 text-center"
+              style={{ backgroundColor: `${colors.background}cc` }}
+            >
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-2"
+                style={{ backgroundColor: `${colors.success}20` }}
+              >
                 <Award className="w-5 h-5" style={{ color: colors.success }} />
               </div>
-              <p className="text-2xl font-bold" style={{ color: colors.text }}>{stats.streak}</p>
-              <p className="text-xs" style={{ color: colors.textSecondary }}>Racha actual</p>
+              <p className="text-2xl font-bold" style={{ color: colors.text }}>
+                {stats.streak}
+              </p>
+              <p className="text-xs" style={{ color: colors.textSecondary }}>
+                Racha actual
+              </p>
             </div>
           </div>
         </div>
       </div>
     </motion.div>
   );
-};
-
-export default ProfilePage;
+}
