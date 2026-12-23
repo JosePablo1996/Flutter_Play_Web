@@ -5,8 +5,17 @@ import axios from 'axios';
 // CONFIGURACIÓN DE API
 // ============================================
 
+interface ViteEnvLike {
+  VITE_API_URL?: string;
+}
+
+const metaEnv = (
+  import.meta as ImportMeta & { env?: ViteEnvLike }
+).env;
+
 // ✅ URL de la API en Render (producción) o localhost (desarrollo)
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://flutter-play-api.onrender.com';
+const API_BASE_URL =
+  metaEnv?.VITE_API_URL || 'https://flutter-play-api.onrender.com';
 
 // ============================================
 // CONFIGURACIÓN DE AXIOS

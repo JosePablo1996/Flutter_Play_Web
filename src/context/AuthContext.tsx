@@ -68,6 +68,7 @@ const clearStoredTokens = () => {
   localStorage.removeItem('refresh_token');
   localStorage.removeItem('auth_token');
   localStorage.removeItem('user');
+  sessionStorage.removeItem('temp_2fa_token');
 };
 
 const isUnauthorizedError = (error: unknown): boolean => {
@@ -121,6 +122,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     (payload: SessionPayload) => {
       const { access_token, refresh_token, user: payloadUser } = payload;
 
+      sessionStorage.removeItem('temp_2fa_token');
       localStorage.setItem('token', access_token);
       localStorage.setItem('access_token', access_token);
       localStorage.setItem('auth_token', access_token);
