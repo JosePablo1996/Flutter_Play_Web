@@ -72,7 +72,6 @@ export default function LoginOTPPage() {
   const [canResend, setCanResend] = useState(true);
   const [avatarError, setAvatarError] = useState(false);
 
-  // Estados para manejar el 2FA
   const [show2FAModal, setShow2FAModal] = useState(false);
   const [tempToken, setTempToken] = useState<string | null>(null);
   const [pendingUser, setPendingUser] = useState<UserDataType | null>(null);
@@ -284,7 +283,7 @@ export default function LoginOTPPage() {
     }
   };
 
-  const handle2FASuccess = async () => {
+  const handle2FASuccess = async (): Promise<void> => {
     setShow2FAModal(false);
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
@@ -325,7 +324,6 @@ export default function LoginOTPPage() {
           background: `radial-gradient(circle at 50% 15%, ${colors.primary}20 0%, ${colors.background} 55%, #05090d 100%)`,
         }}
       >
-        {/* Destellos ambientales */}
         <div
           className="absolute -top-24 -left-24 w-72 h-72 rounded-full blur-3xl opacity-20 pointer-events-none"
           style={{ backgroundColor: colors.primary }}
@@ -345,7 +343,6 @@ export default function LoginOTPPage() {
             border: `1px solid ${colors.border}`,
           }}
         >
-          {/* Stepper de 2 pasos */}
           <div className="flex items-center justify-center gap-2.5 mb-6">
             <div className="flex items-center gap-1.5">
               <span
@@ -499,7 +496,6 @@ export default function LoginOTPPage() {
                 transition={{ duration: 0.22 }}
                 className="relative"
               >
-                {/* Animación de confirmación cuando el código es correcto */}
                 <AnimatePresence>
                   {isVerifiedSuccess && (
                     <motion.div
@@ -719,21 +715,21 @@ export default function LoginOTPPage() {
         </motion.div>
       </div>
 
-      {/* MODAL DE VERIFICACIÓN 2FA */}
-      <TwoFactorVerifyModal
-        isOpen={show2FAModal}
-        email={pendingUser?.email || email}
-        tempToken={tempToken || ''}
-        userFullName={pendingUser?.full_name}
-        userAvatar={pendingUser?.avatar_url || undefined}
-        userRole={pendingUser?.role}
-        isVerified={true}
-        onSuccess={handle2FASuccess}
-        onError={handle2FAError}
-        onBack={handle2FABack}
-      />
+      {show2FAModal && (
+        <TwoFactorVerifyModal
+          isOpen={show2FAModal}
+          email={pendingUser?.email || email}
+          tempToken={tempToken || ''}
+          userFullName={pendingUser?.full_name}
+          userAvatar={pendingUser?.avatar_url ?? undefined}
+          userRole={pendingUser?.role}
+          isVerified={true}
+          onSuccess={handle2FASuccess}
+          onError={handle2FAError}
+          onBack={handle2FABack}
+        />
+      )}
 
-      {/* Modal de bienvenida */}
       <WelcomeModal
         isOpen={showWelcome}
         onClose={handleWelcomeClose}

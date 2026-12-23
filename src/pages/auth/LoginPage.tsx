@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { NeonButton } from '../../components/UI/NeonButton';
 import { NeonInput } from '../../components/UI/NeonInput';
-import WelcomeModal from '../../components/Layout/WelcomeModal';
-import { TwoFactorVerifyModal } from '../TwoFactorSetup/TwoFactorVerifyModal';
+import TwoFactorVerifyModal from '../TwoFactorSetup/TwoFactorVerifyModal';
 import { webauthnService } from '../../services/webauthnService';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -35,6 +34,21 @@ interface LoginErrors {
   email?: string;
   password?: string;
   general?: string;
+}
+
+interface LoginUserPayload {
+  full_name?: string;
+  avatar_url?: string | null;
+  role?: string;
+}
+
+interface LoginAuthResult {
+  requires2FA?: boolean;
+  requires_2fa?: boolean;
+  tempToken?: string;
+  temp_token?: string;
+  access_token?: string;
+  user?: LoginUserPayload;
 }
 
 const getPasswordStrength = (
@@ -250,10 +264,7 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
                 <h2 className="text-lg font-bold" style={{ color: colors.text }}>
                   Otras formas de inicio
                 </h2>
-                <p
-                  className="text-xs"
-                  style={{ color: colors.textSecondary }}
-                >
+                <p className="text-xs" style={{ color: colors.textSecondary }}>
                   Elige cómo quieres acceder
                 </p>
               </div>
@@ -264,10 +275,7 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
               className="p-1.5 rounded-lg transition-colors hover:bg-white/10"
               aria-label="Cerrar"
             >
-              <X
-                className="w-5 h-5"
-                style={{ color: colors.textSecondary }}
-              />
+              <X className="w-5 h-5" style={{ color: colors.textSecondary }} />
             </button>
           </div>
         </div>
@@ -294,10 +302,7 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
               <p className="font-semibold text-sm" style={{ color: colors.text }}>
                 Iniciar con código OTP
               </p>
-              <p
-                className="text-xs mt-0.5"
-                style={{ color: colors.textSecondary }}
-              >
+              <p className="text-xs mt-0.5" style={{ color: colors.textSecondary }}>
                 Recibe un código por email
               </p>
             </div>
@@ -331,18 +336,10 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
                 )}
               </div>
               <div className="flex-1 text-left">
-                <p
-                  className="font-semibold text-sm"
-                  style={{ color: colors.text }}
-                >
-                  {passkeyLoading
-                    ? 'Autenticando...'
-                    : 'Iniciar con Passkey'}
+                <p className="font-semibold text-sm" style={{ color: colors.text }}>
+                  {passkeyLoading ? 'Autenticando...' : 'Iniciar con Passkey'}
                 </p>
-                <p
-                  className="text-xs mt-0.5"
-                  style={{ color: colors.textSecondary }}
-                >
+                <p className="text-xs mt-0.5" style={{ color: colors.textSecondary }}>
                   Usa Windows Hello, Face ID o huella digital
                 </p>
               </div>
@@ -360,10 +357,7 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
           className="px-6 py-4 border-t"
           style={{ borderColor: colors.border }}
         >
-          <p
-            className="text-xs text-center"
-            style={{ color: colors.textSecondary }}
-          >
+          <p className="text-xs text-center" style={{ color: colors.textSecondary }}>
             También puedes iniciar sesión con tu correo y contraseña
           </p>
         </div>
@@ -372,13 +366,145 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
   );
 };
 
+const LiquidGlassSuccessOverlay: React.FC<{
+  title: string;
+  primary: string;
+  secondary: string;
+  surface: string;
+  background: string;
+  border: string;
+  text: string;
+  textSecondary: string;
+}> = ({
+  title,
+  primary,
+  secondary,
+  surface,
+  background,
+  border,
+  text,
+  textSecondary,
+}) => (
+  <motion.div
+    initial={{ opacity: 0 }}
+    animate={{ opacity: 1 }}
+    exit={{ opacity: 0 }}
+    transition={{ duration: 0.24 }}
+    className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xl"
+    style={{
+      background: `radial-gradient(circle at 50% 45%, ${primary}26 0%, rgba(5, 9, 13, 0.84) 70%)`,
+    }}
+  >
+    <motion.div
+      initial={{ scale: 0.84, y: 18, opacity: 0 }}
+      animate={{ scale: 1, y: 0, opacity: 1 }}
+      exit={{ scale: 0.92, y: -10, opacity: 0 }}
+      transition={{ type: 'spring', damping: 20, stiffness: 260 }}
+      className="relative w-full max-w-xs rounded-[28px] p-7 text-center shadow-2xl overflow-hidden"
+      style={{
+        background: `linear-gradient(165deg, ${surface}ee 0%, ${background}f5 100%)`,
+        border: `1px solid ${primary}55`,
+        boxShadow: `0 24px 64px rgba(0, 0, 0, 0.55), 0 0 40px ${primary}26`,
+      }}
+    >
+      <motion.div
+        initial={{ x: '-140%' }}
+        animate={{ x: '220%' }}
+        transition={{ duration: 1.15, ease: 'easeInOut' }}
+        className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent)',
+        }}
+      />
+
+      <div className="relative w-24 h-24 mx-auto mb-5 flex items-center justify-center">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 2.8, repeat: Infinity, ease: 'linear' }}
+          className="absolute inset-0 rounded-full"
+          style={{
+            background: `conic-gradient(from 0deg, transparent 0%, ${primary} 38%, ${secondary} 72%, transparent 100%)`,
+            WebkitMask:
+              'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px))',
+            mask:
+              'radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px))',
+          }}
+        />
+        <motion.div
+          initial={{ scale: 0.5, opacity: 0.8 }}
+          animate={{ scale: 1.45, opacity: 0 }}
+          transition={{ duration: 1.1, repeat: Infinity, ease: 'easeOut' }}
+          className="absolute inset-2 rounded-full"
+          style={{ backgroundColor: `${primary}35` }}
+        />
+        <motion.div
+          initial={{ scale: 0, rotate: -25 }}
+          animate={{ scale: [0, 1.16, 1], rotate: 0 }}
+          transition={{ duration: 0.48, ease: 'easeOut' }}
+          className="relative w-16 h-16 rounded-2xl flex items-center justify-center border border-white/25"
+          style={{
+            background: `linear-gradient(135deg, ${primary}, ${secondary})`,
+            boxShadow: `0 10px 28px ${primary}66`,
+          }}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="w-9 h-9 text-white"
+            fill="none"
+            aria-hidden="true"
+          >
+            <motion.path
+              d="M20 6L9 17l-5-5"
+              stroke="currentColor"
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              initial={{ pathLength: 0, opacity: 0 }}
+              animate={{ pathLength: 1, opacity: 1 }}
+              transition={{ delay: 0.14, duration: 0.36, ease: 'easeOut' }}
+            />
+          </svg>
+        </motion.div>
+      </div>
+
+      <p className="text-lg font-extrabold tracking-tight" style={{ color: text }}>
+        {title}
+      </p>
+      <p
+        className="text-xs mt-1.5 mb-5 flex items-center justify-center gap-1.5"
+        style={{ color: textSecondary }}
+      >
+        <Sparkles className="w-3.5 h-3.5" style={{ color: primary }} />
+        Preparando tu dashboard...
+      </p>
+
+      <div
+        className="w-full h-1.5 rounded-full overflow-hidden"
+        style={{ backgroundColor: border }}
+      >
+        <motion.div
+          initial={{ width: '0%' }}
+          animate={{ width: '100%' }}
+          transition={{ duration: 1.4, ease: 'easeInOut' }}
+          className="h-full rounded-full"
+          style={{
+            background: `linear-gradient(90deg, ${primary}, ${secondary})`,
+          }}
+        />
+      </div>
+    </motion.div>
+  </motion.div>
+);
+
 export default function LoginPage() {
   const navigate = useNavigate();
   const { login, refreshUser } = useAuth();
   const { colors } = useTheme();
   const [loading, setLoading] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [showWelcome, setShowWelcome] = useState<boolean>(false);
+  const [isLoginSuccess, setIsLoginSuccess] = useState<boolean>(false);
+  const [successTitle, setSuccessTitle] = useState<string>('¡Acceso concedido!');
   const [showLoginOptions, setShowLoginOptions] = useState<boolean>(false);
 
   const [show2FAModal, setShow2FAModal] = useState<boolean>(false);
@@ -394,6 +520,29 @@ export default function LoginPage() {
   });
   const [errors, setErrors] = useState<LoginErrors>({});
   const [generalError, setGeneralError] = useState<string>('');
+
+  const redirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerSuccessAndNavigate = (title = '¡Acceso concedido!') => {
+    if (redirectTimerRef.current !== null) {
+      window.clearTimeout(redirectTimerRef.current);
+    }
+    setSuccessTitle(title);
+    setIsLoginSuccess(true);
+    setLoading(false);
+
+    redirectTimerRef.current = window.setTimeout(() => {
+      navigate('/dashboard', { replace: true });
+    }, 1450);
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const { name, value } = e.target;
@@ -422,30 +571,6 @@ export default function LoginPage() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const fetchUserProfile = async (
-    token: string,
-    email: string
-  ): Promise<{ name: string; avatar: string; role: string }> => {
-    try {
-      const profileResponse = await fetch('/api/v1/profile/', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (profileResponse.ok) {
-        const profileData = await profileResponse.json();
-        return {
-          name: profileData.full_name || email.split('@')[0],
-          avatar: profileData.avatar_url || '',
-          role: profileData.role || 'user',
-        };
-      }
-    } catch (error) {
-      console.error('Error fetching profile:', error);
-    }
-    return { name: email.split('@')[0], avatar: '', role: 'user' };
-  };
-
   const handleSubmit = async (
     e: React.FormEvent<HTMLFormElement>
   ): Promise<void> => {
@@ -455,46 +580,44 @@ export default function LoginPage() {
     setLoading(true);
     setGeneralError('');
     try {
-      const result = await login({
+      const result = (await login({
         email: formData.email,
         password: formData.password,
-      });
+      })) as LoginAuthResult | undefined;
 
-      if (result.requires2FA && result.tempToken) {
-        setTempToken(result.tempToken);
+      const nextTempToken = result?.tempToken || result?.temp_token;
+      const needs2FA = Boolean(
+        result?.requires2FA || result?.requires_2fa || nextTempToken
+      );
+
+      if (needs2FA) {
+        setTempToken(nextTempToken || '');
         setUserEmail(formData.email);
-
-        if (result.user) {
-          setUserFullName(result.user.full_name || formData.email.split('@')[0]);
-          setUserAvatar(result.user.avatar_url || '');
-          setUserRole(result.user.role || 'user');
-          setShow2FAModal(true);
-          setLoading(false);
-          return;
+        setUserFullName(result?.user?.full_name || formData.email.split('@')[0]);
+        setUserAvatar(result?.user?.avatar_url || '');
+        setUserRole(result?.user?.role || 'user');
+        if (nextTempToken) {
+          sessionStorage.setItem('temp_2fa_token', nextTempToken);
         }
-
-        const token =
-          localStorage.getItem('token') || localStorage.getItem('access_token');
-        if (token) {
-          const { name, avatar, role } = await fetchUserProfile(
-            token,
-            formData.email
-          );
-          setUserFullName(name);
-          setUserAvatar(avatar);
-          setUserRole(role || 'user');
-        } else {
-          setUserFullName(formData.email.split('@')[0]);
-          setUserRole('user');
-        }
-
         setShow2FAModal(true);
         setLoading(false);
         return;
       }
 
+      const activeToken =
+        result?.access_token ||
+        localStorage.getItem('access_token') ||
+        localStorage.getItem('auth_token') ||
+        localStorage.getItem('token');
+
+      if (!activeToken) {
+        setGeneralError('No se completó la sesión. Intenta nuevamente.');
+        setLoading(false);
+        return;
+      }
+
       await refreshUser();
-      setShowWelcome(true);
+      triggerSuccessAndNavigate('¡Acceso concedido!');
     } catch (error: unknown) {
       const errorMessage =
         error instanceof Error ? error.message : 'Error al iniciar sesión';
@@ -505,13 +628,18 @@ export default function LoginPage() {
 
   const handle2FASuccess = async () => {
     setShow2FAModal(false);
-    await refreshUser();
-    setShowWelcome(true);
+    setTempToken('');
+    sessionStorage.removeItem('temp_2fa_token');
+    try {
+      await refreshUser();
+    } catch (err) {
+      console.error('Error refrescando usuario tras 2FA:', err);
+    }
+    triggerSuccessAndNavigate('¡2FA verificado!');
   };
 
-  const handle2FAError = (error: string) => {
-    console.error('Error 2FA:', error);
-    setGeneralError('Error de verificación 2FA. Intenta nuevamente.');
+  const handle2FAError = (errorMsg: string) => {
+    setGeneralError(errorMsg || 'Error de verificación 2FA. Intenta nuevamente.');
   };
 
   const handle2FABack = () => {
@@ -524,15 +652,10 @@ export default function LoginPage() {
     sessionStorage.removeItem('temp_2fa_token');
   };
 
-  const handleWelcomeClose = () => {
-    setShowWelcome(false);
-    navigate('/dashboard', { replace: true });
-  };
-
   const handlePasskeySuccess = async () => {
     try {
       await refreshUser();
-      setShowWelcome(true);
+      triggerSuccessAndNavigate('¡Passkey verificado!');
     } catch (error) {
       console.error('Error refreshing user after passkey:', error);
       setGeneralError('Error al cargar los datos del usuario');
@@ -555,7 +678,6 @@ export default function LoginPage() {
           background: `radial-gradient(circle at 20% 20%, ${colors.primary}18 0%, ${colors.background} 52%, #05090d 100%)`,
         }}
       >
-        {/* Destellos ambientales */}
         <div
           className="absolute -top-24 -left-24 w-80 h-80 rounded-full blur-3xl opacity-20 pointer-events-none"
           style={{ backgroundColor: colors.primary }}
@@ -565,6 +687,21 @@ export default function LoginPage() {
           style={{ backgroundColor: colors.secondary }}
         />
 
+        <AnimatePresence>
+          {isLoginSuccess && (
+            <LiquidGlassSuccessOverlay
+              title={successTitle}
+              primary={colors.primary}
+              secondary={colors.secondary}
+              surface={colors.surface}
+              background={colors.background}
+              border={colors.border}
+              text={colors.text}
+              textSecondary={colors.textSecondary}
+            />
+          )}
+        </AnimatePresence>
+
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
@@ -572,7 +709,6 @@ export default function LoginPage() {
           className="relative z-10 w-full max-w-5xl my-4 md:my-6"
         >
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-8 items-stretch">
-            {/* Columna izquierda - Marca y beneficios */}
             <motion.div
               initial={{ opacity: 0, x: -18 }}
               animate={{ opacity: 1, x: 0 }}
@@ -621,10 +757,7 @@ export default function LoginPage() {
                     className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                     style={{ backgroundColor: `${colors.primary}22` }}
                   >
-                    <Shield
-                      className="w-5 h-5"
-                      style={{ color: colors.primary }}
-                    />
+                    <Shield className="w-5 h-5" style={{ color: colors.primary }} />
                   </div>
                   <div>
                     <h3
@@ -708,7 +841,6 @@ export default function LoginPage() {
               </div>
             </motion.div>
 
-            {/* Columna derecha - Formulario de login */}
             <motion.div
               initial={{ opacity: 0, x: 18 }}
               animate={{ opacity: 1, x: 0 }}
@@ -723,7 +855,6 @@ export default function LoginPage() {
                   boxShadow: '0 24px 48px rgba(0, 0, 0, 0.28)',
                 }}
               >
-                {/* Encabezado móvil */}
                 <div className="lg:hidden text-center mb-6">
                   <div
                     className="w-16 h-16 mx-auto mb-3 rounded-2xl flex items-center justify-center shadow-lg"
@@ -741,7 +872,6 @@ export default function LoginPage() {
                   </h1>
                 </div>
 
-                {/* Encabezado escritorio */}
                 <div className="hidden lg:block text-center mb-6">
                   <h2
                     className="text-2xl font-bold tracking-tight"
@@ -749,10 +879,7 @@ export default function LoginPage() {
                   >
                     Bienvenido de vuelta
                   </h2>
-                  <p
-                    className="text-sm mt-1"
-                    style={{ color: colors.textSecondary }}
-                  >
+                  <p className="text-sm mt-1" style={{ color: colors.textSecondary }}>
                     Inicia sesión para continuar
                   </p>
                 </div>
@@ -827,10 +954,7 @@ export default function LoginPage() {
                       </button>
                     </div>
                     {errors.password && (
-                      <p
-                        className="text-sm mt-1"
-                        style={{ color: colors.error }}
-                      >
+                      <p className="text-sm mt-1" style={{ color: colors.error }}>
                         {errors.password}
                       </p>
                     )}
@@ -897,10 +1021,7 @@ export default function LoginPage() {
                 </motion.button>
 
                 <div className="mt-5 text-center">
-                  <p
-                    className="text-sm"
-                    style={{ color: colors.textSecondary }}
-                  >
+                  <p className="text-sm" style={{ color: colors.textSecondary }}>
                     ¿No tienes cuenta?{' '}
                     <Link
                       to="/register"
@@ -928,24 +1049,20 @@ export default function LoginPage() {
         />
       </AnimatePresence>
 
-      <WelcomeModal
-        isOpen={showWelcome}
-        onClose={handleWelcomeClose}
-        autoCloseSeconds={5}
-      />
-
-      <TwoFactorVerifyModal
-        isOpen={show2FAModal}
-        email={userEmail}
-        tempToken={tempToken}
-        userFullName={userFullName}
-        userAvatar={userAvatar}
-        userRole={userRole}
-        isVerified={true}
-        onSuccess={handle2FASuccess}
-        onError={handle2FAError}
-        onBack={handle2FABack}
-      />
+      {show2FAModal && (
+        <TwoFactorVerifyModal
+          isOpen={show2FAModal}
+          email={userEmail}
+          tempToken={tempToken}
+          userFullName={userFullName}
+          userAvatar={userAvatar || undefined}
+          userRole={userRole}
+          isVerified={true}
+          onSuccess={handle2FASuccess}
+          onError={handle2FAError}
+          onBack={handle2FABack}
+        />
+      )}
     </>
   );
 }
