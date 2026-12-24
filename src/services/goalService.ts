@@ -150,7 +150,6 @@ const getToken = (): string | null => {
   return localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('auth_token');
 };
 
-
 const createErrorWithCause = (message: string, cause: unknown): Error => {
   const error = new Error(message);
   if (cause instanceof Error) {
@@ -164,7 +163,7 @@ const createErrorWithCause = (message: string, cause: unknown): Error => {
 // ✅ FUNCIÓN DE LIMPIEZA DE DATOS PARA ENVIAR AL BACKEND
 const cleanGoalData = (data: Record<string, unknown>): Record<string, unknown> => {
   const cleaned: Record<string, unknown> = {};
-  
+
   for (const [key, value] of Object.entries(data)) {
     // ✅ Omitir undefined completamente
     if (value === undefined) {
@@ -183,7 +182,7 @@ const cleanGoalData = (data: Record<string, unknown>): Record<string, unknown> =
     // ✅ Mantener el resto de valores
     cleaned[key] = value;
   }
-  
+
   return cleaned;
 };
 
@@ -218,16 +217,16 @@ export const goalService = {
       if (filters?.sort_order) params.append('sort_order', filters.sort_order);
 
       const url = `/goals/${params.toString() ? `?${params.toString()}` : ''}`;
-      
+
       console.log(`📊 [GoalService] Solicitando metas: ${url}`);
-      
+
       const response = await api.get<SavingGoal[]>(url);
-      
+
       console.log(`✅ [GoalService] Metas recibidas: ${response.data.length}`);
       if (response.data.length > 0) {
         console.log('📋 [GoalService] Primera meta:', response.data[0]);
       }
-      
+
       return response.data;
     } catch (error: unknown) {
       console.error('❌ [GoalService] Error obteniendo metas:', error);
@@ -266,12 +265,12 @@ export const goalService = {
 
       // ✅ LIMPIAR DATOS: eliminar undefined y convertir strings vacíos a null
       const cleanData = cleanGoalData(data as unknown as Record<string, unknown>);
-      
+
       console.log('📝 [GoalService] Datos originales:', data);
       console.log('📝 [GoalService] Datos limpios:', cleanData);
-      
+
       const response = await api.post<SavingGoal>('/goals/', cleanData);
-      
+
       console.log('✅ [GoalService] Meta creada:', response.data);
       return response.data;
     } catch (error: unknown) {
@@ -293,9 +292,9 @@ export const goalService = {
 
       // ✅ LIMPIAR DATOS
       const cleanData = cleanGoalData(data as unknown as Record<string, unknown>);
-      
+
       console.log(`📝 [GoalService] Actualizando meta ${goalId}:`, cleanData);
-      
+
       const response = await api.put<SavingGoal>(`/goals/${goalId}`, cleanData);
       return response.data;
     } catch (error: unknown) {
@@ -380,9 +379,9 @@ export const goalService = {
       }
 
       console.log('📊 [GoalService] Solicitando resumen de metas...');
-      
+
       const response = await api.get<GoalSummary>('/goals/summary/');
-      
+
       console.log('✅ [GoalService] Resumen recibido:', response.data);
       return response.data;
     } catch (error: unknown) {
@@ -402,9 +401,9 @@ export const goalService = {
       }
 
       console.log('📊 [GoalService] Solicitando estadísticas de metas...');
-      
+
       const response = await api.get<GoalStats>('/goals/stats/');
-      
+
       console.log('✅ [GoalService] Estadísticas recibidas:', response.data);
       return response.data;
     } catch (error: unknown) {
