@@ -460,15 +460,6 @@ export default function LeftMenu({ isOpen, onClose }: LeftMenuProps) {
                     onNavigate={handleNavigate}
                     colors={colors}
                   />
-
-                  <div className="px-3 pt-1 pb-2">
-                    <p
-                      className="text-center text-xs"
-                      style={{ color: colors.textSecondary }}
-                    >
-                      Flutter Play v2.7.0
-                    </p>
-                  </div>
                 </div>
 
                 {/* Footer */}

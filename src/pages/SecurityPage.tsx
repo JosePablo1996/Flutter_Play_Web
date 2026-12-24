@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useNotification } from '../context/NotificationContext';
 import { useNotifications } from '../hooks/useNotifications';
+import { authApi } from '../services/api';
 import { twoFactorService } from '../services/twoFactorService';
 import { webauthnService } from '../services/webauthnService';
 import {
@@ -23,6 +24,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   LogOut,
+  Trash2,
 } from 'lucide-react';
 import TabNavigation, { type TabItem } from '../components/Security/TabNavigation';
 import {
@@ -52,7 +54,12 @@ const isDevelopmentEnv = (): boolean =>
 
 const SecurityPage: React.FC = () => {
   const navigate = useNavigate();
-  const { logout, showActiveSessionWarning, closeActiveSessionWarning } = useAuth();
+  const {
+    logout,
+    logoutAllDevices,
+    showActiveSessionWarning,
+    closeActiveSessionWarning,
+  } = useAuth();
 
   const { colors } = useTheme();
   const { showSuccess, showError, showWarning, showInfo } = useNotification();
@@ -62,6 +69,10 @@ const SecurityPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<string>('general');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [showRevokeAllConfirm, setShowRevokeAllConfirm] = useState(false);
@@ -323,22 +334,65 @@ const SecurityPage: React.FC = () => {
     }
   }, [sessions.length, showWarning, showError, logout, navigate]);
 
-  const handleLogout = useCallback(async () => {
+  // Zona de peligro: cierra sesión en TODOS los dispositivos y limpia historial
+  const handleDangerLogoutAllDevices = useCallback(async () => {
     setIsLoggingOut(true);
     try {
-      await logout();
+      await logoutAllDevices();
       setShowLogoutModal(false);
+      showInfo(
+        'Sesiones cerradas',
+        'Se cerró tu sesión en todos los dispositivos y se limpió el historial.'
+      );
       navigate('/login', { replace: true });
-      showInfo('Sesión cerrada', 'Has cerrado sesión correctamente');
     } finally {
       setIsLoggingOut(false);
     }
-  }, [logout, navigate, showInfo]);
+  }, [logoutAllDevices, navigate, showInfo]);
 
-  const handleDeleteAccount = useCallback(() => {
-    alert('Función en desarrollo. Próximamente disponible.');
-    setShowDeleteAccountModal(false);
+  const openDeleteAccountModal = useCallback(() => {
+    setDeleteConfirmText('');
+    setDeletePassword('');
+    setDeleteError(null);
+    setShowDeleteAccountModal(true);
   }, []);
+
+  const handleDeleteAccount = useCallback(
+    async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (deleteConfirmText.trim().toUpperCase() !== 'ELIMINAR') {
+        setDeleteError('Escribe ELIMINAR para confirmar.');
+        return;
+      }
+
+      setIsDeletingAccount(true);
+      setDeleteError(null);
+
+      try {
+        await authApi.deleteAccount(deletePassword || undefined);
+        await logoutAllDevices();
+        setShowDeleteAccountModal(false);
+        showSuccess('Cuenta eliminada', 'Tu cuenta y datos se eliminaron correctamente.');
+        navigate('/login', { replace: true });
+      } catch (error: unknown) {
+        const err = error as { response?: { status?: number; data?: { detail?: string } } };
+        const status = err?.response?.status;
+        if (status === 404 || status === 405) {
+          setDeleteError(
+            'El endpoint DELETE /api/v1/auth/account aún no está habilitado en el backend.'
+          );
+        } else {
+          setDeleteError(
+            err?.response?.data?.detail ||
+              'No se pudo eliminar la cuenta. Verifica tu contraseña e inténtalo de nuevo.'
+          );
+        }
+      } finally {
+        setIsDeletingAccount(false);
+      }
+    },
+    [deleteConfirmText, deletePassword, logoutAllDevices, showSuccess, navigate]
+  );
 
   const handleNavigateTo2FA = useCallback(() => {
     navigate('/two-factor');
@@ -475,8 +529,8 @@ const SecurityPage: React.FC = () => {
         return (
           <DangerTab
             onLogout={() => setShowLogoutModal(true)}
-            onDeleteAccount={() => setShowDeleteAccountModal(true)}
-            isLoggingOut={isLoggingOut}
+            onDeleteAccount={openDeleteAccountModal}
+            isLoggingOut={isLoggingOut || isDeletingAccount}
           />
         );
       default:
@@ -619,7 +673,7 @@ const SecurityPage: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-              onClick={() => setShowLogoutModal(false)}
+              onClick={() => !isLoggingOut && setShowLogoutModal(false)}
             />
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
@@ -640,28 +694,29 @@ const SecurityPage: React.FC = () => {
                   <LogOut className="w-8 h-8" style={{ color: colors.error }} />
                 </div>
                 <h2 className="text-xl font-bold mb-2" style={{ color: colors.text }}>
-                  Cerrar Sesión
+                  Cerrar sesión en todos los dispositivos
                 </h2>
                 <p className="text-sm mb-6" style={{ color: colors.textSecondary }}>
-                  ¿Estás seguro de que deseas cerrar sesión?
+                  Se revocará tu sesión actual y la de todos los demás dispositivos, y se limpiará el historial.
                 </p>
                 <div className="flex gap-3">
                   <button
                     type="button"
                     onClick={() => setShowLogoutModal(false)}
-                    className="flex-1 px-4 py-2 rounded-lg transition-colors"
+                    disabled={isLoggingOut}
+                    className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
                     style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
                   >
                     Cancelar
                   </button>
                   <button
                     type="button"
-                    onClick={handleLogout}
+                    onClick={handleDangerLogoutAllDevices}
                     disabled={isLoggingOut}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
                     style={{ backgroundColor: `${colors.error}20`, color: colors.error }}
                   >
-                    {isLoggingOut ? 'Cerrando...' : 'Cerrar sesión'}
+                    {isLoggingOut ? 'Cerrando...' : 'Cerrar en todos'}
                   </button>
                 </div>
               </div>
@@ -675,9 +730,10 @@ const SecurityPage: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-              onClick={() => setShowDeleteAccountModal(false)}
+              onClick={() => !isDeletingAccount && setShowDeleteAccountModal(false)}
             />
-            <motion.div
+            <motion.form
+              onSubmit={handleDeleteAccount}
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
@@ -688,44 +744,85 @@ const SecurityPage: React.FC = () => {
                 backdropFilter: 'blur(20px)',
               }}
             >
-              <div className="p-6 text-center">
+              <div className="p-6 text-center space-y-4">
                 <div
-                  className="w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center"
+                  className="w-16 h-16 mx-auto rounded-full flex items-center justify-center"
                   style={{ backgroundColor: `${colors.error}20` }}
                 >
-                  <AlertTriangle className="w-8 h-8" style={{ color: colors.error }} />
+                  <Trash2 className="w-8 h-8" style={{ color: colors.error }} />
                 </div>
-                <h2 className="text-xl font-bold mb-2" style={{ color: colors.text }}>
-                  Eliminar cuenta
-                </h2>
-                <p className="text-sm mb-4" style={{ color: colors.textSecondary }}>
-                  Esta acción es irreversible. Se eliminarán todos tus datos, gastos, presupuestos y
-                  configuraciones.
-                </p>
-                <p className="text-xs mb-6" style={{ color: colors.warning }}>
-                  <AlertTriangle className="w-3 h-3 inline mr-1" />
-                  ¿Estás absolutamente seguro?
-                </p>
-                <div className="flex gap-3">
+                <div>
+                  <h2 className="text-xl font-bold mb-1" style={{ color: colors.text }}>
+                    Eliminar cuenta
+                  </h2>
+                  <p className="text-sm" style={{ color: colors.textSecondary }}>
+                    Esta acción es irreversible. Escribe <strong>ELIMINAR</strong> para confirmar.
+                  </p>
+                </div>
+
+                <input
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="Escribe ELIMINAR"
+                  className="w-full rounded-lg px-3 py-2 text-sm outline-none"
+                  style={{
+                    backgroundColor: colors.background,
+                    border: `1px solid ${colors.border}`,
+                    color: colors.text,
+                  }}
+                />
+
+                <input
+                  type="password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Contraseña actual (si aplica)"
+                  className="w-full rounded-lg px-3 py-2 text-sm outline-none"
+                  style={{
+                    backgroundColor: colors.background,
+                    border: `1px solid ${colors.border}`,
+                    color: colors.text,
+                  }}
+                />
+
+                {deleteError && (
+                  <p
+                    className="text-xs rounded-lg p-2.5 text-left"
+                    style={{
+                      color: colors.error,
+                      backgroundColor: `${colors.error}18`,
+                      border: `1px solid ${colors.error}40`,
+                    }}
+                  >
+                    {deleteError}
+                  </p>
+                )}
+
+                <div className="flex gap-3 pt-1">
                   <button
                     type="button"
                     onClick={() => setShowDeleteAccountModal(false)}
-                    className="flex-1 px-4 py-2 rounded-lg transition-colors"
+                    disabled={isDeletingAccount}
+                    className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
                     style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
                   >
                     Cancelar
                   </button>
                   <button
-                    type="button"
-                    onClick={handleDeleteAccount}
-                    className="flex-1 px-4 py-2 rounded-lg transition-colors"
+                    type="submit"
+                    disabled={
+                      isDeletingAccount ||
+                      deleteConfirmText.trim().toUpperCase() !== 'ELIMINAR'
+                    }
+                    className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
                     style={{ backgroundColor: `${colors.error}20`, color: colors.error }}
                   >
-                    Eliminar cuenta
+                    {isDeletingAccount ? 'Eliminando...' : 'Eliminar cuenta'}
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </motion.form>
           </div>
         )}
       </AnimatePresence>

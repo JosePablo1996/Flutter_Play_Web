@@ -113,6 +113,11 @@ export const authApi = {
 
   logout: () => api.post('/auth/logout'),
 
+  deleteAccount: (password?: string) =>
+    api.delete('/auth/account', {
+      data: password ? { password } : undefined,
+    }),
+
   requestOTP: (email: string) =>
     api.post('/auth/request-otp', null, { params: { email } }),
 
@@ -129,6 +134,25 @@ export const authApi = {
     api.post('/auth/change-password', {
       current_password: currentPassword,
       new_password: newPassword,
+    }),
+};
+
+// ============================================
+// SERVICIOS DE SESIONES
+// ============================================
+
+export interface RevokeAllSessionsResponse {
+  revoked_count?: number;
+  message?: string;
+}
+
+export const sessionsApi = {
+  revokeAll: (includeCurrent = true, clearHistory = true) =>
+    api.post<RevokeAllSessionsResponse>('/sessions/revoke-all', null, {
+      params: {
+        include_current: includeCurrent,
+        clear_history: clearHistory,
+      },
     }),
 };
 

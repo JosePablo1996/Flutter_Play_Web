@@ -8,6 +8,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { User as UserType } from '../../types';
 import {
   UserIcon,
+  Settings,
+  Lock,
   LogOut,
   ChevronDown,
   Moon,
@@ -20,6 +22,8 @@ import {
 
 const VERIFIED_BLUE = '#3B82F6';
 const ADMIN_GOLD = '#F59E0B';
+const SETTINGS_ACCENT = '#F97316';
+const SECURITY_ACCENT = '#EF4444';
 
 export default function UserMenu() {
   const navigate = useNavigate();
@@ -98,9 +102,9 @@ export default function UserMenu() {
     }
   };
 
-  const handleProfile = () => {
+  const handleNavigate = (path: string) => {
     setIsOpen(false);
-    navigate('/profile');
+    navigate(path);
   };
 
   const getInitials = (): string => {
@@ -411,7 +415,7 @@ export default function UserMenu() {
                   <motion.button
                     type="button"
                     whileHover={{ x: 2 }}
-                    onClick={handleProfile}
+                    onClick={() => handleNavigate('/profile')}
                     className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border transition-colors"
                     style={{
                       backgroundColor: 'transparent',
@@ -432,6 +436,60 @@ export default function UserMenu() {
                       style={{ color: colors.text }}
                     >
                       Mi Perfil
+                    </span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileHover={{ x: 2 }}
+                    onClick={() => handleNavigate('/settings')}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border transition-colors"
+                    style={{
+                      backgroundColor: 'transparent',
+                      borderColor: 'transparent',
+                    }}
+                  >
+                    <div
+                      className="w-8 h-8 rounded-xl flex items-center justify-center"
+                      style={{ backgroundColor: `${SETTINGS_ACCENT}1e` }}
+                    >
+                      <Settings
+                        className="w-4 h-4"
+                        style={{ color: SETTINGS_ACCENT }}
+                      />
+                    </div>
+                    <span
+                      className="font-medium text-sm flex-1 text-left"
+                      style={{ color: colors.text }}
+                    >
+                      Configuración
+                    </span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileHover={{ x: 2 }}
+                    onClick={() => handleNavigate('/security')}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl border transition-colors"
+                    style={{
+                      backgroundColor: 'transparent',
+                      borderColor: 'transparent',
+                    }}
+                  >
+                    <div
+                      className="w-8 h-8 rounded-xl flex items-center justify-center"
+                      style={{ backgroundColor: `${SECURITY_ACCENT}1e` }}
+                    >
+                      <Lock
+                        className="w-4 h-4"
+                        style={{ color: SECURITY_ACCENT }}
+                      />
+                    </div>
+                    <span
+                      className="font-medium text-sm flex-1 text-left"
+                      style={{ color: colors.text }}
+                    >
+                      Seguridad
                     </span>
                   </motion.button>
 

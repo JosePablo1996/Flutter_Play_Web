@@ -7,7 +7,7 @@ import React, {
   useCallback,
   type ReactNode,
 } from 'react';
-import { authApi } from '../services/api';
+import { authApi, sessionsApi } from '../services/api';
 import { twoFactorService } from '../services/twoFactorService';
 import sessionService from '../services/sessionService';
 import type {
@@ -48,6 +48,7 @@ interface AuthContextType {
   register: (data: RegisterData) => Promise<void>;
   completeAuthSession: (payload: SessionPayload) => Promise<void>;
   logout: () => Promise<void>;
+  logoutAllDevices: () => Promise<void>;
   isAuthenticated: boolean;
   twoFactorState: TwoFactorState;
   clearTwoFactorState: () => void;
@@ -320,6 +321,31 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     setShowActiveSessionWarning(false);
   }, []);
 
+  const logoutAllDevices = useCallback(async (): Promise<void> => {
+    const token = twoFactorService.getToken();
+    if (token) {
+      try {
+        await sessionsApi.revokeAll(true, true);
+      } catch (error) {
+        console.warn(
+          'No se pudieron revocar todas las sesiones en el backend:',
+          error
+        );
+      }
+    }
+
+    clearStoredTokens();
+    sessionStorage.clear();
+    setUser(null);
+    setLoading(false);
+    setTwoFactorState({
+      requires2FA: false,
+      tempToken: null,
+      email: null,
+    });
+    setShowActiveSessionWarning(false);
+  }, []);
+
   const clearTwoFactorState = useCallback((): void => {
     setTwoFactorState({
       requires2FA: false,
@@ -336,6 +362,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     register,
     completeAuthSession,
     logout,
+    logoutAllDevices,
     isAuthenticated: !!user,
     twoFactorState,
     clearTwoFactorState,
