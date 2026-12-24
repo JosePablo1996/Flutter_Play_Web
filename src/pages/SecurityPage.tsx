@@ -24,9 +24,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   LogOut,
-  Trash2,
 } from 'lucide-react';
 import TabNavigation, { type TabItem } from '../components/Security/TabNavigation';
+import DeleteAccountModal from '../components/Security/DeleteAccountModal';
 import {
   GeneralTab,
   AuthTab,
@@ -52,7 +52,7 @@ type SessionServiceWithBulkOptions = typeof sessionService & {
 const isDevelopmentEnv = (): boolean =>
   Boolean((import.meta as ImportMeta & { env?: ViteMetaEnv }).env?.DEV);
 
-const SecurityPage: React.FC = () => {
+export default function SecurityPage() {
   const navigate = useNavigate();
   const {
     logout,
@@ -334,7 +334,6 @@ const SecurityPage: React.FC = () => {
     }
   }, [sessions.length, showWarning, showError, logout, navigate]);
 
-  // Zona de peligro: cierra sesión en TODOS los dispositivos y limpia historial
   const handleDangerLogoutAllDevices = useCallback(async () => {
     setIsLoggingOut(true);
     try {
@@ -725,108 +724,18 @@ const SecurityPage: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {showDeleteAccountModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-              onClick={() => !isDeletingAccount && setShowDeleteAccountModal(false)}
-            />
-            <motion.form
-              onSubmit={handleDeleteAccount}
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="relative rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
-              style={{
-                background: `linear-gradient(135deg, ${colors.surface}cc, ${colors.surface}99)`,
-                border: `1px solid ${colors.error}30`,
-                backdropFilter: 'blur(20px)',
-              }}
-            >
-              <div className="p-6 text-center space-y-4">
-                <div
-                  className="w-16 h-16 mx-auto rounded-full flex items-center justify-center"
-                  style={{ backgroundColor: `${colors.error}20` }}
-                >
-                  <Trash2 className="w-8 h-8" style={{ color: colors.error }} />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold mb-1" style={{ color: colors.text }}>
-                    Eliminar cuenta
-                  </h2>
-                  <p className="text-sm" style={{ color: colors.textSecondary }}>
-                    Esta acción es irreversible. Escribe <strong>ELIMINAR</strong> para confirmar.
-                  </p>
-                </div>
-
-                <input
-                  type="text"
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  placeholder="Escribe ELIMINAR"
-                  className="w-full rounded-lg px-3 py-2 text-sm outline-none"
-                  style={{
-                    backgroundColor: colors.background,
-                    border: `1px solid ${colors.border}`,
-                    color: colors.text,
-                  }}
-                />
-
-                <input
-                  type="password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Contraseña actual (si aplica)"
-                  className="w-full rounded-lg px-3 py-2 text-sm outline-none"
-                  style={{
-                    backgroundColor: colors.background,
-                    border: `1px solid ${colors.border}`,
-                    color: colors.text,
-                  }}
-                />
-
-                {deleteError && (
-                  <p
-                    className="text-xs rounded-lg p-2.5 text-left"
-                    style={{
-                      color: colors.error,
-                      backgroundColor: `${colors.error}18`,
-                      border: `1px solid ${colors.error}40`,
-                    }}
-                  >
-                    {deleteError}
-                  </p>
-                )}
-
-                <div className="flex gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteAccountModal(false)}
-                    disabled={isDeletingAccount}
-                    className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
-                    style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      isDeletingAccount ||
-                      deleteConfirmText.trim().toUpperCase() !== 'ELIMINAR'
-                    }
-                    className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
-                    style={{ backgroundColor: `${colors.error}20`, color: colors.error }}
-                  >
-                    {isDeletingAccount ? 'Eliminando...' : 'Eliminar cuenta'}
-                  </button>
-                </div>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+      <DeleteAccountModal
+        isOpen={showDeleteAccountModal}
+        isDeleting={isDeletingAccount}
+        confirmText={deleteConfirmText}
+        password={deletePassword}
+        error={deleteError}
+        colors={colors}
+        onConfirmTextChange={setDeleteConfirmText}
+        onPasswordChange={setDeletePassword}
+        onClose={() => setShowDeleteAccountModal(false)}
+        onSubmit={handleDeleteAccount}
+      />
     </motion.div>
   );
-};
-export default SecurityPage;
+}
