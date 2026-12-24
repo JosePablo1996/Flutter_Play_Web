@@ -17,6 +17,11 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { getClientBrowserHeader } from '../../utils/clientBrowser';
+
+interface ViteEnvLike {
+  VITE_API_URL?: string;
+}
 
 export interface TwoFactorVerifyModalProps {
   isOpen: boolean;
@@ -57,8 +62,12 @@ export const TwoFactorVerifyModal: React.FC<TwoFactorVerifyModalProps> = ({
   const successTimerRef = useRef<number | null>(null);
   const backTimerRef = useRef<number | null>(null);
 
+  const metaEnv = (
+    import.meta as ImportMeta & { env?: ViteEnvLike }
+  ).env;
+
   const API_BASE_URL =
-    import.meta.env.VITE_API_URL || 'https://flutter-play-api.onrender.com';
+    metaEnv?.VITE_API_URL || 'https://flutter-play-api.onrender.com';
 
   const isAdmin = userRole === 'admin';
 
@@ -169,9 +178,17 @@ export const TwoFactorVerifyModal: React.FC<TwoFactorVerifyModalProps> = ({
     setError('');
 
     try {
+      const clientBrowser = await getClientBrowserHeader();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (clientBrowser) {
+        headers['X-Client-Browser'] = clientBrowser;
+      }
+
       const response = await fetch(`${API_BASE_URL}/api/v1/auth/2fa/verify-login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           code: fullCode,
           temp_token: tempToken,

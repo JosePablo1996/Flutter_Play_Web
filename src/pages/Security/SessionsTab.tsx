@@ -43,11 +43,11 @@ interface SessionsTabProps {
 const SessionItem: React.FC<{
   session: Session;
   isRevoking: boolean;
+  disabled: boolean;
   onRevoke: (sessionId: string) => void;
-}> = ({ session, isRevoking, onRevoke }) => {
+}> = ({ session, isRevoking, disabled, onRevoke }) => {
   const { colors } = useTheme();
 
-  // ✅ Icono según el tipo de dispositivo
   const getDeviceIcon = () => {
     switch (session.device_type?.toLowerCase()) {
       case 'mobile':
@@ -88,7 +88,6 @@ const SessionItem: React.FC<{
       </div>
 
       <div className="flex items-center gap-2 flex-shrink-0 ml-3">
-        {/* ✅ Badge de estado según sesión */}
         {session.is_current ? (
           <SecurityBadge
             status="active"
@@ -99,32 +98,36 @@ const SessionItem: React.FC<{
         ) : (
           <SecurityBadge
             status="idle"
-            text="Inactiva"
+            text="Activa"
             size="xs"
             icon={getDeviceIcon()}
             hideIcon={false}
           />
         )}
 
-        {/* Botón revocar (solo para sesiones no actuales) */}
-        {!session.is_current && (
-          <button
-            onClick={() => {
-              console.log('🔴 [SessionItem] Botón revocar sesión clicado para:', session.id);
-              onRevoke(session.id);
-            }}
-            disabled={isRevoking}
-            className="p-2 rounded-lg transition-colors hover:bg-white/10 disabled:opacity-50"
-            style={{ color: colors.error }}
-            title="Cerrar sesión en este dispositivo"
-          >
-            {isRevoking ? (
-              <Loader2 className="w-4 h-4 animate-spin" style={{ color: colors.error }} />
-            ) : (
-              <LogOut className="w-4 h-4" />
-            )}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onRevoke(session.id)}
+          disabled={isRevoking || disabled}
+          className="p-2 rounded-lg transition-colors hover:bg-white/10 disabled:opacity-50"
+          style={{ color: colors.error }}
+          title={
+            session.is_current
+              ? 'Cerrar sesión actual'
+              : 'Cerrar sesión en este dispositivo'
+          }
+          aria-label={
+            session.is_current
+              ? 'Cerrar sesión actual'
+              : 'Cerrar sesión en este dispositivo'
+          }
+        >
+          {isRevoking ? (
+            <Loader2 className="w-4 h-4 animate-spin" style={{ color: colors.error }} />
+          ) : (
+            <LogOut className="w-4 h-4" />
+          )}
+        </button>
       </div>
     </div>
   );
@@ -145,16 +148,8 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
   onReload,
 }) => {
   const { colors } = useTheme();
-
-  // ✅ Hook para obtener tiempo restante de la sesión actual
   const { secondsRemaining, minutesRemaining } = useSessionTimeout();
-
-  // ✅ Estado para el modal de gestión
   const [showActiveSessionWarning, setShowActiveSessionWarning] = useState(false);
-
-  // ============================================
-  // ESTADÍSTICAS CALCULADAS
-  // ============================================
 
   const stats = useMemo(() => {
     const totalSessions = sessions.length;
@@ -169,7 +164,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
     };
   }, [sessions]);
 
-  // ✅ Formatear tiempo restante
   const formattedTimeRemaining = useMemo(() => {
     if (secondsRemaining <= 0) return '0:00';
     const mins = Math.floor(secondsRemaining / 60);
@@ -177,7 +171,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   }, [secondsRemaining]);
 
-  // ✅ Determinar estado general de la sesión
   const sessionState = useMemo(() => {
     if (minutesRemaining <= 2) {
       return { status: 'expiring' as const, text: 'Por expirar', color: colors.warning };
@@ -202,7 +195,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
         }}
       >
         <div className="flex items-start justify-between gap-3">
-          {/* Info principal */}
           <div className="flex items-start gap-3 flex-1">
             <div
               className="p-2.5 rounded-lg flex-shrink-0"
@@ -230,7 +222,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
             </div>
           </div>
 
-          {/* Tiempo restante */}
           <div className="flex-shrink-0 text-right">
             <div className="flex items-center gap-1.5 justify-end">
               <Clock className="w-3.5 h-3.5" style={{ color: sessionState.color }} />
@@ -261,9 +252,31 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
               }}
             />
           </div>
-          <p className="text-[10px] mt-1.5" style={{ color: colors.textSecondary }}>
-            La sesión se cerrará automáticamente por inactividad
-          </p>
+          <div className="mt-2 flex items-center justify-between gap-2 flex-wrap">
+            <p className="text-[10px]" style={{ color: colors.textSecondary }}>
+              La sesión se cerrará automáticamente por inactividad
+            </p>
+
+            {stats.currentSession && (
+              <button
+                type="button"
+                onClick={() => onRevokeSession(stats.currentSession!.id)}
+                disabled={revokingSession === stats.currentSession.id || revokingAll}
+                className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg transition-colors hover:bg-red-500/10 disabled:opacity-50"
+                style={{
+                  color: colors.error,
+                  border: `1px solid ${colors.error}35`,
+                }}
+              >
+                {revokingSession === stats.currentSession.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="w-3.5 h-3.5" />
+                )}
+                Cerrar sesión actual
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -307,7 +320,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
           border: `1px solid ${colors.border}`,
         }}
       >
-        {/* Header de la sección */}
         <div
           className="px-4 py-3 border-b flex items-center justify-between"
           style={{ borderColor: colors.border, backgroundColor: `${colors.background}40` }}
@@ -328,8 +340,8 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
             </span>
           </div>
 
-          {/* Botón para gestionar sesiones */}
           <button
+            type="button"
             onClick={() => setShowActiveSessionWarning(true)}
             className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg transition-colors hover:bg-white/10"
             style={{
@@ -343,7 +355,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
           </button>
         </div>
 
-        {/* Lista */}
         {loadingSessions ? (
           <div className="px-4 py-8 text-center">
             <Loader2
@@ -360,10 +371,8 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
               {errorSessions}
             </p>
             <button
-              onClick={() => {
-                console.log('🔴 [SessionsTab] Botón Reintentar clicado');
-                onReload();
-              }}
+              type="button"
+              onClick={onReload}
               className="text-sm mt-3 underline"
               style={{ color: colors.primary }}
             >
@@ -390,6 +399,7 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
                 key={session.id}
                 session={session}
                 isRevoking={revokingSession === session.id}
+                disabled={revokingAll}
                 onRevoke={onRevokeSession}
               />
             ))}
@@ -399,20 +409,8 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
         {/* Cerrar todas las sesiones */}
         <div className="border-t" style={{ borderColor: colors.border }}>
           <button
-            onClick={() => {
-              console.log('🔴 [SessionsTab] ====== BOTÓN "CERRAR TODAS LAS SESIONES" CLICKEADO ======');
-              console.log('🔴 revokingAll:', revokingAll);
-              console.log('🔴 loadingSessions:', loadingSessions);
-              console.log('🔴 sessions.length:', sessions.length);
-              console.log('🔴 onRevokeAllSessions es función?', typeof onRevokeAllSessions === 'function');
-
-              if (typeof onRevokeAllSessions === 'function') {
-                console.log('🔴 Llamando a onRevokeAllSessions()...');
-                onRevokeAllSessions();
-              } else {
-                console.error('❌ onRevokeAllSessions NO es una función!');
-              }
-            }}
+            type="button"
+            onClick={onRevokeAllSessions}
             disabled={revokingAll || loadingSessions || sessions.length === 0}
             className="w-full flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/5 disabled:opacity-50"
           >
@@ -470,10 +468,6 @@ const SessionsTab: React.FC<SessionsTabProps> = ({
           </p>
         </div>
       </div>
-
-      {/* ============================================ */}
-      {/* MODAL: ACTIVE SESSION WARNING */}
-      {/* ============================================ */}
 
       <ActiveSessionWarning
         initialOpen={showActiveSessionWarning}

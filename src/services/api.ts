@@ -1,5 +1,6 @@
 // src/services/api.ts
 import axios from 'axios';
+import { getClientBrowserHeader } from '../utils/clientBrowser';
 
 // ============================================
 // CONFIGURACIÓN DE API
@@ -33,7 +34,7 @@ const api = axios.create({
 // ============================================
 
 api.interceptors.request.use(
-  (config) => {
+  async (config) => {
     // ✅ FIX v3.3.1: Elimina el slash final de la URL para evitar 307 Redirects
     // Backend ahora tiene redirect_slashes=False → mejor latencia
     if (config.url && config.url.endsWith('/') && config.url !== '/') {
@@ -48,6 +49,11 @@ api.interceptors.request.use(
 
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    const clientBrowser = await getClientBrowserHeader();
+    if (clientBrowser) {
+      config.headers['X-Client-Browser'] = clientBrowser;
     }
 
     return config;

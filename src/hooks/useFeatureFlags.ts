@@ -24,6 +24,13 @@ export interface FeatureFlagsConfig {
   pushNotifications: boolean;
 }
 
+interface ViteEnvLike {
+  MODE?: string;
+  VITE_FORCE_PASSKEY?: string;
+  VITE_FORCE_DEBUG?: string;
+  [key: string]: string | undefined;
+}
+
 /**
  * Configuración para desarrollo
  */
@@ -100,12 +107,16 @@ const previewConfig: FeatureFlagsConfig = {
   pushNotifications: true,
 };
 
+const getViteEnv = (): ViteEnvLike => {
+  return (import.meta as ImportMeta & { env?: ViteEnvLike }).env ?? {};
+};
+
 /**
  * Obtener el entorno actual
  */
 const getEnvironment = (): Environment => {
   try {
-    const mode = (import.meta.env as Record<string, string>).MODE;
+    const mode = getViteEnv().MODE;
     if (mode === 'development') return 'development';
     if (mode === 'production') return 'production';
     if (mode === 'test') return 'test';
@@ -121,7 +132,7 @@ const getEnvironment = (): Environment => {
  */
 const getEnvVar = (key: string): string | undefined => {
   try {
-    return (import.meta.env as Record<string, string | undefined>)[key];
+    return getViteEnv()[key];
   } catch {
     return undefined;
   }
@@ -134,9 +145,9 @@ export const useFeatureFlags = (): FeatureFlagsConfig => {
   const environment = getEnvironment();
   const forcePasskey = getEnvVar('VITE_FORCE_PASSKEY') === 'true';
   const forceDebug = getEnvVar('VITE_FORCE_DEBUG') === 'true';
-  
+
   let config: FeatureFlagsConfig;
-  
+
   switch (environment) {
     case 'development':
       config = { ...developmentConfig };
@@ -153,10 +164,10 @@ export const useFeatureFlags = (): FeatureFlagsConfig => {
     default:
       config = { ...productionConfig };
   }
-  
+
   if (forcePasskey) config.passkeyEnabled = true;
   if (forceDebug) config.debugMode = true;
-  
+
   return config;
 };
 

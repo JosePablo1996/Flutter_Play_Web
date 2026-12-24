@@ -45,9 +45,6 @@ import {
   BadgeCheck,
 } from 'lucide-react';
 
-// Importar el avatar local
-import developerAvatar from '../assets/developer-avatar.png';
-
 interface Technology {
   name: string;
   icon: ReactNode;
@@ -58,6 +55,15 @@ interface Technology {
 }
 
 const APP_VERSION = 'v2.6.0';
+
+// Respaldo seguro para el avatar: evita TS2307 si el PNG aún no existe o se movió
+const DEVELOPER_AVATAR_URL = (() => {
+  try {
+    return new URL('../assets/developer-avatar.png', import.meta.url).href;
+  } catch {
+    return '';
+  }
+})();
 
 // Stack tecnológico completo de Flutter Play
 const TECHNOLOGIES: Technology[] = [
@@ -432,6 +438,7 @@ export default function DeveloperPage() {
   const { colors } = useTheme();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedTech, setSelectedTech] = useState<Technology | null>(null);
+  const [avatarError, setAvatarError] = useState<boolean>(false);
 
   const filteredTechnologies = useMemo(() => {
     if (selectedCategory === 'all') return TECHNOLOGIES;
@@ -657,12 +664,24 @@ export default function DeveloperPage() {
                 border: `2.5px solid ${colors.primary}`,
               }}
             >
-              <img
-                src={developerAvatar}
-                alt="Avatar desarrollador"
-                decoding="async"
-                className="w-full h-full rounded-full object-cover object-[50%_18%]"
-              />
+              {DEVELOPER_AVATAR_URL && !avatarError ? (
+                <img
+                  src={DEVELOPER_AVATAR_URL}
+                  alt="Avatar desarrollador"
+                  decoding="async"
+                  className="w-full h-full rounded-full object-cover object-[50%_18%]"
+                  onError={() => setAvatarError(true)}
+                />
+              ) : (
+                <div
+                  className="w-full h-full rounded-full flex items-center justify-center text-3xl font-black text-white"
+                  style={{
+                    background: `linear-gradient(135deg, ${colors.primary}, ${colors.secondary})`,
+                  }}
+                >
+                  PM
+                </div>
+              )}
             </div>
 
             <div

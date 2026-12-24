@@ -1,13 +1,27 @@
 // src/services/twoFactorService.ts
 import api from './api';
-import type { TwoFactorSetupResponse, TwoFactorStatusResponse, TwoFactorVerifyResponse } from '../types';
+import { getClientBrowserHeader } from '../utils/clientBrowser';
+import type {
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
+  TwoFactorVerifyResponse,
+} from '../types';
 
 // ============================================
 // CONFIGURACIÓN DE API
 // ============================================
 
+interface ViteEnvLike {
+  VITE_API_URL?: string;
+}
+
+const metaEnv = (
+  import.meta as ImportMeta & { env?: ViteEnvLike }
+).env;
+
 // ✅ URL de la API en Render (producción)
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://flutter-play-api.onrender.com';
+const API_BASE_URL =
+  metaEnv?.VITE_API_URL || 'https://flutter-play-api.onrender.com';
 
 // ============================================
 // SERVICIO DE 2FA
@@ -19,24 +33,27 @@ export const twoFactorService = {
    */
   getStatus: async (): Promise<TwoFactorStatusResponse> => {
     try {
-      const token = localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('auth_token');
-      
+      const token =
+        localStorage.getItem('token') ||
+        localStorage.getItem('access_token') ||
+        localStorage.getItem('auth_token');
+
       if (!token) {
         return { enabled: false };
       }
-      
+
       const response = await fetch(`${API_BASE_URL}/api/v1/auth/2fa/status`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${token}`,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
       });
-      
+
       if (!response.ok) {
         throw new Error('Error al obtener estado de 2FA');
       }
-      
+
       return await response.json();
     } catch (error) {
       console.error('Error getting 2FA status:', error);
@@ -56,7 +73,10 @@ export const twoFactorService = {
   /**
    * Verificar código 2FA durante la configuración y activar 2FA
    */
-  verify: async (code: string, secret: string): Promise<{ success: boolean; backup_codes: string[] }> => {
+  verify: async (
+    code: string,
+    secret: string
+  ): Promise<{ success: boolean; backup_codes: string[] }> => {
     const response = await api.post('/auth/2fa/verify', { code, secret });
     return response.data;
   },
@@ -64,22 +84,34 @@ export const twoFactorService = {
   /**
    * Verificar código 2FA durante el login
    */
-  verifyLogin: async (code: string, tempToken: string): Promise<TwoFactorVerifyResponse> => {
+  verifyLogin: async (
+    code: string,
+    tempToken: string
+  ): Promise<TwoFactorVerifyResponse> => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/auth/2fa/verify-login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ code, temp_token: tempToken }),
-      });
-      
+      const clientBrowser = await getClientBrowserHeader();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (clientBrowser) {
+        headers['X-Client-Browser'] = clientBrowser;
+      }
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/auth/2fa/verify-login`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ code, temp_token: tempToken }),
+        }
+      );
+
       const data = await response.json();
-      
+
       if (!response.ok) {
         throw new Error(data.detail || 'Error al verificar código 2FA');
       }
-      
+
       return data;
     } catch (error) {
       console.error('Error verifying 2FA login:', error);
@@ -136,7 +168,11 @@ export const twoFactorService = {
    * Obtener el token de autenticación principal
    */
   getToken: (): string | null => {
-    return localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('auth_token');
+    return (
+      localStorage.getItem('token') ||
+      localStorage.getItem('access_token') ||
+      localStorage.getItem('auth_token')
+    );
   },
 };
 

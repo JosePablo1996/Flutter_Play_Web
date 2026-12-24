@@ -1,3 +1,4 @@
+// src/pages/auth/LoginPage.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -24,6 +25,11 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+
+interface ViteEnvLike {
+  DEV?: boolean;
+  VITE_API_URL?: string;
+}
 
 interface LoginFormData {
   email: string;
@@ -177,7 +183,10 @@ const LoginOptionsModal: React.FC<LoginOptionsModalProps> = ({
 }) => {
   const { colors } = useTheme();
   const [passkeyLoading, setPasskeyLoading] = useState(false);
-  const isDevelopment = import.meta.env.DEV;
+  const metaEnv = (
+    import.meta as ImportMeta & { env?: ViteEnvLike }
+  ).env;
+  const isDevelopment = Boolean(metaEnv?.DEV);
 
   useEffect(() => {
     if (!isOpen) return;

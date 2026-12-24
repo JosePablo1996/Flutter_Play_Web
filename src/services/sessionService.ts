@@ -1,11 +1,21 @@
 // src/services/sessionService.ts
+import { getClientBrowserHeader } from '../utils/clientBrowser';
 
 // ============================================
 // CONFIGURACIÓN DE API
 // ============================================
 
+interface ViteEnvLike {
+  VITE_API_URL?: string;
+}
+
+const metaEnv = (
+  import.meta as ImportMeta & { env?: ViteEnvLike }
+).env;
+
 // ✅ URL de la API en Render (producción)
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://flutter-play-api.onrender.com';
+const API_BASE_URL =
+  metaEnv?.VITE_API_URL || 'https://flutter-play-api.onrender.com';
 
 // ============================================
 // TIPOS PARA SESIONES
@@ -141,11 +151,13 @@ const getToken = (): string | null => {
   return localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('auth_token');
 };
 
-const getHeaders = (): HeadersInit => {
+const getHeaders = async (): Promise<HeadersInit> => {
   const token = getToken();
+  const clientBrowser = await getClientBrowserHeader();
   return {
     'Content-Type': 'application/json',
-    ...(token && { 'Authorization': `Bearer ${token}` }),
+    ...(token && { Authorization: `Bearer ${token}` }),
+    ...(clientBrowser && { 'X-Client-Browser': clientBrowser }),
   };
 };
 
@@ -157,8 +169,8 @@ const getHeaders = (): HeadersInit => {
  * Obtiene el nombre legible del dispositivo combinando marca y modelo
  */
 export const getDeviceDisplayName = (device: { device_brand?: string; device_model?: string; device_name?: string }): string => {
-  if (device.device_model && device.device_model !== "Dispositivo Desconocido") {
-    if (device.device_brand && device.device_brand !== "Desconocido") {
+  if (device.device_model && device.device_model !== 'Dispositivo Desconocido') {
+    if (device.device_brand && device.device_brand !== 'Desconocido') {
       return `${device.device_brand} ${device.device_model}`;
     }
     return device.device_model;
@@ -171,22 +183,22 @@ export const getDeviceDisplayName = (device: { device_brand?: string; device_mod
  */
 export const getDeviceBrandEmoji = (brand?: string): string => {
   const emojis: Record<string, string> = {
-    'Apple': '🍎',
-    'Samsung': '📱',
-    'Xiaomi': '📱',
-    'POCO': '📱',
-    'OnePlus': '📱',
-    'Google': '🔍',
-    'Huawei': '📱',
-    'Honor': '📱',
-    'Lenovo': '💻',
-    'Dell': '💻',
-    'HP': '💻',
-    'ASUS': '💻',
-    'Microsoft': '🪟',
-    'Motorola': '📱',
-    'Nokia': '📱',
-    'Sony': '📱',
+    Apple: '🍎',
+    Samsung: '📱',
+    Xiaomi: '📱',
+    POCO: '📱',
+    OnePlus: '📱',
+    Google: '🔍',
+    Huawei: '📱',
+    Honor: '📱',
+    Lenovo: '💻',
+    Dell: '💻',
+    HP: '💻',
+    ASUS: '💻',
+    Microsoft: '🪟',
+    Motorola: '📱',
+    Nokia: '📱',
+    Sony: '📱',
   };
   return brand ? emojis[brand] || '💻' : '💻';
 };
@@ -196,22 +208,22 @@ export const getDeviceBrandEmoji = (brand?: string): string => {
  */
 export const getDeviceBrandColor = (brand?: string): string => {
   const colors: Record<string, string> = {
-    'Apple': '#A2AAAD',
-    'Samsung': '#1428A0',
-    'Xiaomi': '#FF6900',
-    'POCO': '#FF6900',
-    'OnePlus': '#EB0029',
-    'Google': '#4285F4',
-    'Huawei': '#FF0000',
-    'Honor': '#005EFF',
-    'Lenovo': '#E2231A',
-    'Dell': '#007DB8',
-    'HP': '#0096D6',
-    'ASUS': '#005AA9',
-    'Microsoft': '#F25022',
-    'Motorola': '#5B5B5B',
-    'Nokia': '#124191',
-    'Sony': '#000000',
+    Apple: '#A2AAAD',
+    Samsung: '#1428A0',
+    Xiaomi: '#FF6900',
+    POCO: '#FF6900',
+    OnePlus: '#EB0029',
+    Google: '#4285F4',
+    Huawei: '#FF0000',
+    Honor: '#005EFF',
+    Lenovo: '#E2231A',
+    Dell: '#007DB8',
+    HP: '#0096D6',
+    ASUS: '#005AA9',
+    Microsoft: '#F25022',
+    Motorola: '#5B5B5B',
+    Nokia: '#124191',
+    Sony: '#000000',
   };
   return brand ? colors[brand] || '#666666' : '#666666';
 };
@@ -221,10 +233,14 @@ export const getDeviceBrandColor = (brand?: string): string => {
  */
 export const getDeviceTypeIcon = (deviceType?: string): string => {
   switch (deviceType?.toLowerCase()) {
-    case 'mobile': return '📱';
-    case 'tablet': return '📱';
-    case 'desktop': return '💻';
-    default: return '💻';
+    case 'mobile':
+      return '📱';
+    case 'tablet':
+      return '📱';
+    case 'desktop':
+      return '💻';
+    default:
+      return '💻';
   }
 };
 
@@ -250,7 +266,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -279,7 +295,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/active-sessions`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -310,7 +326,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-session/${sessionId}`, {
         method: 'POST',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -341,7 +357,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-all`, {
         method: 'POST',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -386,11 +402,10 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/check-timeout`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
-        // Si el backend responde con error, asumimos que expiró
         if (response.status === 401) {
           return {
             is_expired: true,
@@ -409,7 +424,6 @@ export const sessionService = {
       return data;
     } catch (error) {
       console.error('❌ [sessionService] Error checking timeout:', error);
-      // En caso de error de red, NO cerrar la sesión (fail-safe)
       return {
         is_expired: false,
         is_revoked: false,
@@ -437,7 +451,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/extend-session`, {
         method: 'POST',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -467,11 +481,10 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/update-activity`, {
         method: 'POST',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
-        // No lanzar error, solo log
         console.warn('⚠️ [sessionService] No se pudo actualizar actividad');
         return false;
       }
@@ -491,7 +504,6 @@ export const sessionService = {
     try {
       const token = getToken();
       if (!token) {
-        // Configuración por defecto si no hay token
         return {
           timeout_minutes: 30,
           warning_minutes: 2,
@@ -502,11 +514,10 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/config`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
-        // Configuración por defecto si falla
         return {
           timeout_minutes: 30,
           warning_minutes: 2,
@@ -519,7 +530,6 @@ export const sessionService = {
       return data;
     } catch (error) {
       console.error('❌ [sessionService] Error getting session config:', error);
-      // Configuración por defecto
       return {
         timeout_minutes: 30,
         warning_minutes: 2,
@@ -545,7 +555,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/login-history?limit=${limit}&offset=${offset}`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -572,7 +582,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/security-changes?limit=${limit}&offset=${offset}`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {
@@ -606,7 +616,7 @@ export const sessionService = {
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/security-stats`, {
         method: 'GET',
-        headers: getHeaders(),
+        headers: await getHeaders(),
       });
 
       if (!response.ok) {

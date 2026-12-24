@@ -28,7 +28,7 @@ import {
 // ============================================
 
 interface ActiveSessionWarningProps {
-  /** Si el modal debe mostrarse inicialmente */
+  /** Si el modal debe mostrarse (controlado por el padre) */
   initialOpen?: boolean;
   /** Callback cuando el usuario cierra el modal sin acción */
   onClose?: () => void;
@@ -50,27 +50,25 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
 }) => {
   const { colors } = useTheme();
   const { logout, isAuthenticated } = useAuth();
-  // ✅ CORREGIDO: Solo usar los métodos que se usan realmente
   const { showSuccess, showError } = useNotification();
 
-  // Estados
-  const [isOpen, setIsOpen] = useState(initialOpen);
+  // ✅ FIX: isOpen se deriva directamente de la prop (componente controlado).
+  // No hay estado interno sincronizado con useEffect.
+  const isOpen = initialOpen;
+
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isRevoking, setIsRevoking] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  // Refs para evitar problemas de montaje
   const isMountedRef = useRef<boolean>(true);
   const hasLoadedRef = useRef<boolean>(false);
+  const closeTimerRef = useRef<number | null>(null);
 
   // ============================================
   // FUNCIONES AUXILIARES
   // ============================================
 
-  /**
-   * Obtiene el icono de dispositivo según el tipo.
-   */
   const getDeviceIcon = (deviceType: string) => {
     switch (deviceType?.toLowerCase()) {
       case 'mobile':
@@ -84,9 +82,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
     }
   };
 
-  /**
-   * Formatea una fecha a formato legible.
-   */
   const formatDate = (dateStr: string): string => {
     try {
       const date = new Date(dateStr);
@@ -111,37 +106,32 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
     }
   };
 
-  /**
-   * Obtiene el nombre legible del dispositivo.
-   */
   const getDeviceName = (session: ActiveSession): string => {
     if (session.device_name) return session.device_name;
     return `${session.device_type || 'Dispositivo'} - ${session.os || 'Unknown'}`;
   };
 
-  /**
-   * Cuenta cuántas sesiones activas hay (excluyendo la actual).
-   */
   const otherSessionsCount = sessions.filter((s) => !s.is_current).length;
 
   // ============================================
   // CARGAR SESIONES ACTIVAS
   // ============================================
 
-  const loadActiveSessions = useCallback(async () => {
-    if (!isAuthenticated) return;
+  const loadActiveSessions = useCallback(async (): Promise<ActiveSession[]> => {
+    if (!isAuthenticated) return [];
 
     try {
       setIsLoading(true);
       const activeSessions = await sessionService.getActiveSessions();
-      
-      // ✅ Solo actualizar si el componente sigue montado
+
       if (isMountedRef.current) {
         setSessions(activeSessions);
-        console.log(`✅ [ActiveSessionWarning] ${activeSessions.length} sesiones activas`);
       }
+
+      return activeSessions;
     } catch (error) {
       console.error('❌ [ActiveSessionWarning] Error cargando sesiones:', error);
+      return [];
     } finally {
       if (isMountedRef.current) {
         setIsLoading(false);
@@ -150,43 +140,27 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
   }, [isAuthenticated]);
 
   // ============================================
-  // EFECTO: Cargar sesiones al abrir
+  // EFECTOS
   // ============================================
 
   useEffect(() => {
-    // ✅ Solo cargar si está abierto Y no se ha cargado antes
     if (isOpen && isAuthenticated && !hasLoadedRef.current) {
       hasLoadedRef.current = true;
-      loadActiveSessions();
+      void loadActiveSessions();
     }
 
-    // ✅ Resetear el flag cuando se cierra
     if (!isOpen) {
       hasLoadedRef.current = false;
     }
   }, [isOpen, isAuthenticated, loadActiveSessions]);
 
-  // ============================================
-  // EFECTO: Sincronizar con prop initialOpen
-  // ============================================
-
-  useEffect(() => {
-    // ✅ Solo actualizar si el valor cambió realmente
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsOpen((prev) => {
-      if (prev === initialOpen) return prev;
-      return initialOpen;
-    });
-  }, [initialOpen]);
-
-  // ============================================
-  // EFECTO: Cleanup al desmontar
-  // ============================================
-
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
     };
   }, []);
 
@@ -194,21 +168,34 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
   // HANDLERS
   // ============================================
 
-  /**
-   * Cierra el modal sin acción.
-   */
   const handleClose = useCallback(() => {
-    setIsOpen(false);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    // ✅ El cierre se delega al padre (componente controlado)
     if (onClose) onClose();
   }, [onClose]);
 
-  /**
-   * Revoca todas las sesiones excepto la actual.
-   */
+  const scheduleAutoCloseIfSingleSession = useCallback(
+    (remainingSessions: ActiveSession[]) => {
+      if (remainingSessions.length <= 1) {
+        if (closeTimerRef.current !== null) {
+          window.clearTimeout(closeTimerRef.current);
+        }
+        closeTimerRef.current = window.setTimeout(() => {
+          if (isMountedRef.current) {
+            handleClose();
+          }
+        }, 1500);
+      }
+    },
+    [handleClose]
+  );
+
   const handleRevokeOtherSessions = useCallback(async () => {
     if (isRevoking) return;
 
-    // Confirmar acción
     const confirmed = window.confirm(
       `¿Cerrar sesión en los otros ${otherSessionsCount} dispositivos? Solo permanecerá activo este dispositivo.`
     );
@@ -217,27 +204,15 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
 
     try {
       setIsRevoking(true);
-      console.log('🔴 [ActiveSessionWarning] Revocando otras sesiones...');
-
       const result = await sessionService.revokeAllSessions();
-
-      console.log(`✅ [ActiveSessionWarning] ${result.revoked_count} sesiones revocadas`);
 
       showSuccess(
         'Sesiones cerradas',
         `Se cerraron ${result.revoked_count} sesiones en otros dispositivos`
       );
 
-      // Recargar sesiones
-      await loadActiveSessions();
-
-      // Si solo queda esta sesión, cerrar el modal
-      const remainingSessions = await sessionService.getActiveSessions();
-      if (remainingSessions.length <= 1) {
-        setTimeout(() => {
-          setIsOpen(false);
-        }, 1500);
-      }
+      const remainingSessions = await loadActiveSessions();
+      scheduleAutoCloseIfSingleSession(remainingSessions);
 
       if (onRevokeSuccess) onRevokeSuccess();
     } catch (error) {
@@ -247,39 +222,33 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
         error instanceof Error ? error.message : 'No se pudieron revocar las sesiones'
       );
     } finally {
-      setIsRevoking(false);
+      if (isMountedRef.current) {
+        setIsRevoking(false);
+      }
     }
-  }, [isRevoking, otherSessionsCount, loadActiveSessions, showSuccess, showError, onRevokeSuccess]);
+  }, [
+    isRevoking,
+    otherSessionsCount,
+    loadActiveSessions,
+    scheduleAutoCloseIfSingleSession,
+    showSuccess,
+    showError,
+    onRevokeSuccess,
+  ]);
 
-  /**
-   * Revoca una sesión específica por ID.
-   */
   const handleRevokeSession = useCallback(
     async (sessionId: string, deviceName: string) => {
-      const confirmed = window.confirm(
-        `¿Cerrar sesión en "${deviceName}"?`
-      );
+      const confirmed = window.confirm(`¿Cerrar sesión en "${deviceName}"?`);
 
       if (!confirmed) return;
 
       try {
         await sessionService.revokeSession(sessionId);
 
-        showSuccess(
-          'Sesión cerrada',
-          `Se cerró la sesión en "${deviceName}"`
-        );
+        showSuccess('Sesión cerrada', `Se cerró la sesión en "${deviceName}"`);
 
-        // Recargar sesiones
-        await loadActiveSessions();
-
-        // Si solo queda esta sesión, cerrar el modal
-        const remainingSessions = await sessionService.getActiveSessions();
-        if (remainingSessions.length <= 1) {
-          setTimeout(() => {
-            setIsOpen(false);
-          }, 1500);
-        }
+        const remainingSessions = await loadActiveSessions();
+        scheduleAutoCloseIfSingleSession(remainingSessions);
 
         if (onRevokeSuccess) onRevokeSuccess();
       } catch (error) {
@@ -290,23 +259,16 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
         );
       }
     },
-    [loadActiveSessions, showSuccess, showError, onRevokeSuccess]
+    [loadActiveSessions, scheduleAutoCloseIfSingleSession, showSuccess, showError, onRevokeSuccess]
   );
 
-  /**
-   * Cierra sesión en el dispositivo actual.
-   */
   const handleLogout = useCallback(async () => {
-    const confirmed = window.confirm(
-      '¿Cerrar sesión en este dispositivo?'
-    );
+    const confirmed = window.confirm('¿Cerrar sesión en este dispositivo?');
 
     if (!confirmed) return;
 
     try {
       setIsLoggingOut(true);
-      console.log('🚪 [ActiveSessionWarning] Cerrando sesión...');
-
       if (onLogout) {
         onLogout();
       } else {
@@ -316,32 +278,22 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
       console.error('❌ [ActiveSessionWarning] Error cerrando sesión:', error);
       showError('Error', 'No se pudo cerrar la sesión');
     } finally {
-      setIsLoggingOut(false);
+      if (isMountedRef.current) {
+        setIsLoggingOut(false);
+      }
     }
   }, [logout, onLogout, showError]);
 
-  /**
-   * Refresca la lista de sesiones.
-   */
   const handleRefresh = useCallback(async () => {
     await loadActiveSessions();
     showSuccess('Actualizado', 'Lista de sesiones actualizada');
   }, [loadActiveSessions, showSuccess]);
 
-  // ============================================
-  // NO RENDERIZAR SI ESTÁ CERRADO
-  // ============================================
-
   if (!isOpen) return null;
-
-  // ============================================
-  // RENDER
-  // ============================================
 
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-        {/* Overlay */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -350,7 +302,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
           onClick={handleClose}
         />
 
-        {/* Modal */}
         <motion.div
           initial={{ scale: 0.9, opacity: 0, y: 20 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -363,7 +314,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
             backdropFilter: 'blur(20px)',
           }}
         >
-          {/* Barra superior decorativa */}
           <div
             className="h-1"
             style={{
@@ -371,7 +321,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
             }}
           />
 
-          {/* Header */}
           <div className="p-5 pb-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 flex-1">
@@ -382,24 +331,18 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                   <Shield className="w-6 h-6" style={{ color: colors.warning }} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h3
-                    className="text-lg font-bold"
-                    style={{ color: colors.text }}
-                  >
+                  <h3 className="text-lg font-bold" style={{ color: colors.text }}>
                     Sesión activa en otro dispositivo
                   </h3>
-                  <p
-                    className="text-sm mt-0.5"
-                    style={{ color: colors.textSecondary }}
-                  >
+                  <p className="text-sm mt-0.5" style={{ color: colors.textSecondary }}>
                     Tu cuenta está iniciada en {sessions.length}{' '}
                     {sessions.length === 1 ? 'dispositivo' : 'dispositivos'}
                   </p>
                 </div>
               </div>
 
-              {/* Botón cerrar */}
               <button
+                type="button"
                 onClick={handleClose}
                 className="p-1.5 rounded-lg transition-colors hover:bg-white/10 flex-shrink-0"
                 style={{ color: colors.textSecondary }}
@@ -410,7 +353,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
             </div>
           </div>
 
-          {/* Lista de sesiones */}
           <div className="px-5 pb-3">
             {isLoading ? (
               <div className="flex items-center justify-center py-8">
@@ -418,18 +360,12 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                   className="w-6 h-6 animate-spin"
                   style={{ color: colors.primary }}
                 />
-                <span
-                  className="ml-2 text-sm"
-                  style={{ color: colors.textSecondary }}
-                >
+                <span className="ml-2 text-sm" style={{ color: colors.textSecondary }}>
                   Cargando sesiones...
                 </span>
               </div>
             ) : sessions.length === 0 ? (
-              <div
-                className="text-center py-6"
-                style={{ color: colors.textSecondary }}
-              >
+              <div className="text-center py-6" style={{ color: colors.textSecondary }}>
                 <p className="text-sm">No hay sesiones activas</p>
               </div>
             ) : (
@@ -450,12 +386,9 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                         backgroundColor: session.is_current
                           ? `${colors.primary}10`
                           : `${colors.background}cc`,
-                        borderColor: session.is_current
-                          ? colors.primary
-                          : colors.border,
+                        borderColor: session.is_current ? colors.primary : colors.border,
                       }}
                     >
-                      {/* Icono del dispositivo */}
                       <div
                         className="p-2 rounded-lg flex-shrink-0"
                         style={{
@@ -466,14 +399,10 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                         {getDeviceIcon(session.device_type)}
                       </div>
 
-                      {/* Info del dispositivo */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="text-base">{brandEmoji}</span>
-                          <p
-                            className="text-sm font-medium truncate"
-                            style={{ color: colors.text }}
-                          >
+                          <p className="text-sm font-medium truncate" style={{ color: colors.text }}>
                             {deviceName}
                           </p>
                           {session.is_current && (
@@ -508,12 +437,10 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                         </div>
                       </div>
 
-                      {/* Botón revocar (solo para sesiones que NO son actuales) */}
                       {!session.is_current && (
                         <button
-                          onClick={() =>
-                            handleRevokeSession(session.id, deviceName)
-                          }
+                          type="button"
+                          onClick={() => void handleRevokeSession(session.id, deviceName)}
                           className="p-2 rounded-lg transition-colors hover:bg-red-500/10 flex-shrink-0"
                           style={{ color: colors.error }}
                           title="Cerrar sesión en este dispositivo"
@@ -522,7 +449,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                         </button>
                       )}
 
-                      {/* Icono check para sesión actual */}
                       {session.is_current && (
                         <div
                           className="p-2 rounded-lg flex-shrink-0"
@@ -538,7 +464,6 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
             )}
           </div>
 
-          {/* Advertencia */}
           {otherSessionsCount > 0 && (
             <div
               className="mx-5 mb-4 p-3 rounded-xl flex items-start gap-2"
@@ -552,19 +477,17 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
                 style={{ color: colors.warning }}
               />
               <p className="text-xs" style={{ color: colors.textSecondary }}>
-                Si no reconoces alguno de estos dispositivos, ciérralo
-                inmediatamente y cambia tu contraseña.
+                Si no reconoces alguno de estos dispositivos, ciérralo inmediatamente y
+                cambia tu contraseña.
               </p>
             </div>
           )}
 
-          {/* Acciones */}
           <div className="p-5 pt-2 space-y-2">
-            {/* Botón revocar todas las demás */}
             {otherSessionsCount > 0 && (
               <NeonButton
                 variant="primary"
-                onClick={handleRevokeOtherSessions}
+                onClick={() => void handleRevokeOtherSessions()}
                 loading={isRevoking}
                 disabled={isRevoking || isLoading}
                 fullWidth
@@ -578,11 +501,10 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
               </NeonButton>
             )}
 
-            {/* Botones secundarios */}
             <div className="grid grid-cols-2 gap-2">
               <NeonButton
                 variant="secondary"
-                onClick={handleRefresh}
+                onClick={() => void handleRefresh()}
                 disabled={isLoading || isRevoking}
                 fullWidth
               >
@@ -594,7 +516,7 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
 
               <NeonButton
                 variant="secondary"
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
                 loading={isLoggingOut}
                 disabled={isLoggingOut}
                 fullWidth
@@ -604,11 +526,7 @@ export const ActiveSessionWarning: React.FC<ActiveSessionWarningProps> = ({
               </NeonButton>
             </div>
 
-            {/* Nota inferior */}
-            <p
-              className="text-[11px] text-center pt-1"
-              style={{ color: colors.textSecondary }}
-            >
+            <p className="text-[11px] text-center pt-1" style={{ color: colors.textSecondary }}>
               Solo puedes tener una sesión activa a la vez
             </p>
           </div>

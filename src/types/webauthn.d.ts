@@ -1,5 +1,8 @@
 // src/types/webauthn.d.ts
 // Declaración de tipos para WebAuthn API
+// NOTA: Los tipos básicos (PublicKeyCredentialType, AuthenticatorTransport,
+// UserVerificationRequirement, AttestationConveyancePreference,
+// ResidentKeyRequirement) ya están en lib.dom.d.ts. No redeclararlos.
 
 interface PublicKeyCredentialCreationOptions {
   challenge: BufferSource;
@@ -25,9 +28,3 @@ interface PublicKeyCredentialDescriptor {
   id: BufferSource;
   transports?: AuthenticatorTransport[];
 }
-
-type PublicKeyCredentialType = 'public-key';
-type AuthenticatorTransport = 'usb' | 'nfc' | 'ble' | 'internal' | 'hybrid';
-type UserVerificationRequirement = 'required' | 'preferred' | 'discouraged';
-type AttestationConveyancePreference = 'none' | 'indirect' | 'direct';
-type ResidentKeyRequirement = 'discouraged' | 'preferred' | 'required';
