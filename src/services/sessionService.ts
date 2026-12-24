@@ -76,11 +76,6 @@ export interface SecurityStats {
   has_passkey?: boolean;
 }
 
-// ✅ NUEVOS TIPOS PARA SESIONES E INACTIVIDAD
-
-/**
- * Sesión activa (solo las que están en uso)
- */
 export interface ActiveSession {
   id: string;
   device_name: string;
@@ -94,9 +89,6 @@ export interface ActiveSession {
   created_at: string;
 }
 
-/**
- * Respuesta del endpoint check-timeout
- */
 export interface TimeoutCheckResponse {
   is_expired: boolean;
   is_revoked: boolean;
@@ -107,9 +99,6 @@ export interface TimeoutCheckResponse {
   reason: 'timeout' | 'revoked' | 'not_found' | 'lifetime' | null;
 }
 
-/**
- * Respuesta del endpoint extend-session
- */
 export interface ExtendSessionResponse {
   message: string;
   extended: boolean;
@@ -117,9 +106,6 @@ export interface ExtendSessionResponse {
   new_last_activity: string;
 }
 
-/**
- * Configuración de sesiones
- */
 export interface SessionConfig {
   timeout_minutes: number;
   warning_minutes: number;
@@ -127,20 +113,26 @@ export interface SessionConfig {
   check_interval_seconds: number;
 }
 
-/**
- * Respuesta de revoke-session/{id}
- */
 export interface RevokeSessionResponse {
   message: string;
   session_id: string;
 }
 
-/**
- * Respuesta de revoke-all
- */
+export interface PurgedHistorySummary {
+  deleted_sessions: number;
+  deleted_login_history: number;
+}
+
 export interface RevokeAllResponse {
   message: string;
   revoked_count: number;
+  include_current?: boolean;
+  history_cleared?: PurgedHistorySummary | null;
+}
+
+export interface ClearHistoryResponse {
+  message: string;
+  deleted: PurgedHistorySummary;
 }
 
 // ============================================
@@ -148,7 +140,12 @@ export interface RevokeAllResponse {
 // ============================================
 
 const getToken = (): string | null => {
-  return localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('auth_token');
+  return (
+    localStorage.getItem('token') ||
+    localStorage.getItem('access_token') ||
+    localStorage.getItem('auth_token') ||
+    null
+  );
 };
 
 const getHeaders = async (): Promise<HeadersInit> => {
@@ -165,10 +162,11 @@ const getHeaders = async (): Promise<HeadersInit> => {
 // FUNCIONES AUXILIARES PARA DISPOSITIVOS
 // ============================================
 
-/**
- * Obtiene el nombre legible del dispositivo combinando marca y modelo
- */
-export const getDeviceDisplayName = (device: { device_brand?: string; device_model?: string; device_name?: string }): string => {
+export const getDeviceDisplayName = (device: {
+  device_brand?: string;
+  device_model?: string;
+  device_name?: string;
+}): string => {
   if (device.device_model && device.device_model !== 'Dispositivo Desconocido') {
     if (device.device_brand && device.device_brand !== 'Desconocido') {
       return `${device.device_brand} ${device.device_model}`;
@@ -178,9 +176,6 @@ export const getDeviceDisplayName = (device: { device_brand?: string; device_mod
   return device.device_name || 'Dispositivo desconocido';
 };
 
-/**
- * Obtiene el emoji correspondiente a la marca del dispositivo
- */
 export const getDeviceBrandEmoji = (brand?: string): string => {
   const emojis: Record<string, string> = {
     Apple: '🍎',
@@ -203,9 +198,6 @@ export const getDeviceBrandEmoji = (brand?: string): string => {
   return brand ? emojis[brand] || '💻' : '💻';
 };
 
-/**
- * Obtiene el color asociado a la marca del dispositivo
- */
 export const getDeviceBrandColor = (brand?: string): string => {
   const colors: Record<string, string> = {
     Apple: '#A2AAAD',
@@ -228,9 +220,6 @@ export const getDeviceBrandColor = (brand?: string): string => {
   return brand ? colors[brand] || '#666666' : '#666666';
 };
 
-/**
- * Obtiene el icono de tipo de dispositivo
- */
 export const getDeviceTypeIcon = (deviceType?: string): string => {
   switch (deviceType?.toLowerCase()) {
     case 'mobile':
@@ -249,18 +238,10 @@ export const getDeviceTypeIcon = (deviceType?: string): string => {
 // ============================================
 
 export const sessionService = {
-  // ============================================
-  // SESIONES (CRUD)
-  // ============================================
-
-  /**
-   * Obtener TODAS las sesiones del usuario (activas y revocadas)
-   */
   getSessions: async (): Promise<Session[]> => {
     try {
       const token = getToken();
       if (!token) {
-        console.warn('⚠️ [sessionService] No hay token para obtener sesiones');
         return [];
       }
 
@@ -273,23 +254,17 @@ export const sessionService = {
         throw new Error(`Error al obtener sesiones: ${response.status}`);
       }
 
-      const data = await response.json();
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('❌ [sessionService] Error getting sessions:', error);
       return [];
     }
   },
 
-  /**
-   * ✅ NUEVO: Obtener SOLO las sesiones activas
-   * Usado para mostrar dispositivos conectados
-   */
   getActiveSessions: async (): Promise<ActiveSession[]> => {
     try {
       const token = getToken();
       if (!token) {
-        console.warn('⚠️ [sessionService] No hay token para obtener sesiones activas');
         return [];
       }
 
@@ -302,89 +277,134 @@ export const sessionService = {
         throw new Error(`Error al obtener sesiones activas: ${response.status}`);
       }
 
-      const data = await response.json();
-      console.log(`✅ [sessionService] ${data.length} sesiones activas obtenidas`);
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('❌ [sessionService] Error getting active sessions:', error);
       return [];
     }
   },
 
-  /**
-   * ✅ CORREGIDO: Revocar una sesión específica por ID
-   * El backend espera POST /sessions/revoke-session/{id} (no DELETE)
-   */
   revokeSession: async (sessionId: string): Promise<RevokeSessionResponse> => {
-    try {
-      const token = getToken();
-      if (!token) {
-        throw new Error('No hay token para revocar sesión');
-      }
-
-      console.log(`🔴 [sessionService] Revocando sesión: ${sessionId}`);
-
-      const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-session/${sessionId}`, {
-        method: 'POST',
-        headers: await getHeaders(),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || `Error al revocar sesión: ${response.status}`);
-      }
-
-      const data = await response.json();
-      console.log(`✅ [sessionService] Sesión revocada: ${sessionId}`);
-      return data;
-    } catch (error) {
-      console.error('❌ [sessionService] Error revoking session:', error);
-      throw error;
+    const token = getToken();
+    if (!token) {
+      throw new Error('No hay token para revocar sesión');
     }
+
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-session/${sessionId}`, {
+      method: 'POST',
+      headers: await getHeaders(),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Error al revocar sesión: ${response.status}`);
+    }
+
+    return response.json();
   },
 
-  /**
-   * Revocar todas las sesiones excepto la actual
-   */
+  revokeCurrentSession: async (): Promise<RevokeSessionResponse> => {
+    const token = getToken();
+    if (!token) {
+      throw new Error('No hay token para cerrar la sesión actual');
+    }
+
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-current`, {
+      method: 'POST',
+      headers: await getHeaders(),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Error al cerrar sesión actual: ${response.status}`);
+    }
+
+    return response.json();
+  },
+
   revokeAllSessions: async (): Promise<RevokeAllResponse> => {
-    try {
-      const token = getToken();
-      if (!token) {
-        throw new Error('No hay token para revocar sesiones');
-      }
-
-      console.log('🔴 [sessionService] Revocando todas las sesiones excepto la actual');
-
-      const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-all`, {
-        method: 'POST',
-        headers: await getHeaders(),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || `Error al revocar sesiones: ${response.status}`);
-      }
-
-      const data = await response.json();
-      console.log(`✅ [sessionService] Sesiones revocadas: ${data.revoked_count}`);
-      return {
-        message: data.message || 'Sesiones revocadas',
-        revoked_count: data.revoked_count || 0,
-      };
-    } catch (error) {
-      console.error('❌ [sessionService] Error revoking all sessions:', error);
-      throw error;
+    const token = getToken();
+    if (!token) {
+      throw new Error('No hay token para revocar sesiones');
     }
+
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/revoke-all`, {
+      method: 'POST',
+      headers: await getHeaders(),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Error al revocar sesiones: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return {
+      message: data.message || 'Sesiones revocadas',
+      revoked_count: data.revoked_count || 0,
+      include_current: Boolean(data.include_current),
+      history_cleared: data.history_cleared ?? null,
+    };
   },
 
-  // ============================================
-  // ✅ NUEVOS: INACTIVIDAD / TIMEOUT
-  // ============================================
+  revokeAllSessionsIncludingCurrent: async (
+    includeCurrent = true,
+    clearHistory = true
+  ): Promise<RevokeAllResponse> => {
+    const token = getToken();
+    if (!token) {
+      throw new Error('No hay token para revocar sesiones');
+    }
 
-  /**
-   * ✅ NUEVO: Verificar si la sesión ha expirado por inactividad
-   * Se llama cada 60 segundos desde el frontend
-   */
+    const params = new URLSearchParams({
+      include_current: String(includeCurrent),
+      clear_history: String(clearHistory),
+    });
+
+    const response = await fetch(
+      `${API_BASE_URL}/api/v1/sessions/revoke-all?${params.toString()}`,
+      {
+        method: 'POST',
+        headers: await getHeaders(),
+      }
+    );
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Error al revocar sesiones: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return {
+      message: data.message || 'Sesiones revocadas',
+      revoked_count: data.revoked_count || 0,
+      include_current: Boolean(data.include_current ?? includeCurrent),
+      history_cleared: data.history_cleared ?? null,
+    };
+  },
+
+  clearSessionHistory: async (includeLoginHistory = true): Promise<ClearHistoryResponse> => {
+    const token = getToken();
+    if (!token) {
+      throw new Error('No hay token para limpiar el historial');
+    }
+
+    const response = await fetch(
+      `${API_BASE_URL}/api/v1/sessions/history?include_login_history=${includeLoginHistory}`,
+      {
+        method: 'DELETE',
+        headers: await getHeaders(),
+      }
+    );
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Error al limpiar historial: ${response.status}`);
+    }
+
+    return response.json();
+  },
+
   checkTimeout: async (): Promise<TimeoutCheckResponse> => {
     try {
       const token = getToken();
@@ -420,8 +440,7 @@ export const sessionService = {
         throw new Error(`Error al verificar timeout: ${response.status}`);
       }
 
-      const data = await response.json();
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('❌ [sessionService] Error checking timeout:', error);
       return {
@@ -436,42 +455,25 @@ export const sessionService = {
     }
   },
 
-  /**
-   * ✅ NUEVO: Extender la sesión actual
-   * Se llama cuando el usuario hace clic en "Continuar sesión"
-   */
   extendSession: async (): Promise<ExtendSessionResponse> => {
-    try {
-      const token = getToken();
-      if (!token) {
-        throw new Error('No hay token para extender sesión');
-      }
-
-      console.log('🔄 [sessionService] Extendiendo sesión...');
-
-      const response = await fetch(`${API_BASE_URL}/api/v1/sessions/extend-session`, {
-        method: 'POST',
-        headers: await getHeaders(),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || `Error al extender sesión: ${response.status}`);
-      }
-
-      const data = await response.json();
-      console.log('✅ [sessionService] Sesión extendida:', data);
-      return data;
-    } catch (error) {
-      console.error('❌ [sessionService] Error extending session:', error);
-      throw error;
+    const token = getToken();
+    if (!token) {
+      throw new Error('No hay token para extender sesión');
     }
+
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/extend-session`, {
+      method: 'POST',
+      headers: await getHeaders(),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.detail || `Error al extender sesión: ${response.status}`);
+    }
+
+    return response.json();
   },
 
-  /**
-   * ✅ NUEVO: Actualizar la actividad de la sesión actual
-   * Se llama en cada interacción del usuario (mouse, teclado, scroll)
-   */
   updateActivity: async (): Promise<boolean> => {
     try {
       const token = getToken();
@@ -484,32 +486,25 @@ export const sessionService = {
         headers: await getHeaders(),
       });
 
-      if (!response.ok) {
-        console.warn('⚠️ [sessionService] No se pudo actualizar actividad');
-        return false;
-      }
-
-      return true;
+      return response.ok;
     } catch (error) {
       console.error('❌ [sessionService] Error updating activity:', error);
       return false;
     }
   },
 
-  /**
-   * ✅ NUEVO: Obtener la configuración de sesiones
-   * Timeout, advertencia, intervalo de verificación
-   */
   getSessionConfig: async (): Promise<SessionConfig> => {
+    const fallback: SessionConfig = {
+      timeout_minutes: 30,
+      warning_minutes: 2,
+      max_lifetime_days: 30,
+      check_interval_seconds: 60,
+    };
+
     try {
       const token = getToken();
       if (!token) {
-        return {
-          timeout_minutes: 30,
-          warning_minutes: 2,
-          max_lifetime_days: 30,
-          check_interval_seconds: 60,
-        };
+        return fallback;
       }
 
       const response = await fetch(`${API_BASE_URL}/api/v1/sessions/config`, {
@@ -518,88 +513,68 @@ export const sessionService = {
       });
 
       if (!response.ok) {
-        return {
-          timeout_minutes: 30,
-          warning_minutes: 2,
-          max_lifetime_days: 30,
-          check_interval_seconds: 60,
-        };
+        return fallback;
       }
 
-      const data = await response.json();
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('❌ [sessionService] Error getting session config:', error);
-      return {
-        timeout_minutes: 30,
-        warning_minutes: 2,
-        max_lifetime_days: 30,
-        check_interval_seconds: 60,
-      };
+      return fallback;
     }
   },
 
-  // ============================================
-  // HISTORIAL
-  // ============================================
-
-  /**
-   * Obtener historial de inicios de sesión
-   */
-  getLoginHistory: async (limit: number = 50, offset: number = 0): Promise<LoginHistory[]> => {
+  getLoginHistory: async (limit = 50, offset = 0): Promise<LoginHistory[]> => {
     try {
       const token = getToken();
       if (!token) {
         return [];
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/v1/sessions/login-history?limit=${limit}&offset=${offset}`, {
-        method: 'GET',
-        headers: await getHeaders(),
-      });
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/sessions/login-history?limit=${limit}&offset=${offset}`,
+        {
+          method: 'GET',
+          headers: await getHeaders(),
+        }
+      );
 
       if (!response.ok) {
         throw new Error(`Error al obtener historial de login: ${response.status}`);
       }
 
-      const data = await response.json();
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('❌ [sessionService] Error getting login history:', error);
       return [];
     }
   },
 
-  /**
-   * Obtener historial de cambios de seguridad
-   */
-  getSecurityChanges: async (limit: number = 50, offset: number = 0): Promise<SecurityChange[]> => {
+  getSecurityChanges: async (limit = 50, offset = 0): Promise<SecurityChange[]> => {
     try {
       const token = getToken();
       if (!token) {
         return [];
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/v1/sessions/security-changes?limit=${limit}&offset=${offset}`, {
-        method: 'GET',
-        headers: await getHeaders(),
-      });
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/sessions/security-changes?limit=${limit}&offset=${offset}`,
+        {
+          method: 'GET',
+          headers: await getHeaders(),
+        }
+      );
 
       if (!response.ok) {
         throw new Error(`Error al obtener cambios de seguridad: ${response.status}`);
       }
 
-      const data = await response.json();
-      return data;
+      return await response.json();
     } catch (error) {
       console.error('❌ [sessionService] Error getting security changes:', error);
       return [];
     }
   },
 
-  /**
-   * Obtener estadísticas de seguridad
-   */
   getSecurityStats: async (): Promise<SecurityStats> => {
     try {
       const token = getToken();
@@ -645,10 +620,9 @@ export const sessionService = {
     }
   },
 
-  /**
-   * Obtener actividad reciente del usuario
-   */
-  getRecentActivity: async (limit: number = 20): Promise<{ login_history: LoginHistory[]; security_changes: SecurityChange[] }> => {
+  getRecentActivity: async (
+    limit = 20
+  ): Promise<{ login_history: LoginHistory[]; security_changes: SecurityChange[] }> => {
     try {
       const [loginHistory, securityChanges] = await Promise.all([
         sessionService.getLoginHistory(limit, 0),

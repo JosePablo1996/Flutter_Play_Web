@@ -40,6 +40,13 @@ interface ViteMetaEnv {
   DEV?: boolean;
 }
 
+type SessionServiceWithBulkOptions = typeof sessionService & {
+  revokeAllSessionsIncludingCurrent?: (
+    includeCurrent?: boolean,
+    clearHistory?: boolean
+  ) => Promise<{ revoked_count?: number }>;
+};
+
 const isDevelopmentEnv = (): boolean =>
   Boolean((import.meta as ImportMeta & { env?: ViteMetaEnv }).env?.DEV);
 
@@ -49,7 +56,7 @@ const SecurityPage: React.FC = () => {
 
   const { colors } = useTheme();
   const { showSuccess, showError, showWarning, showInfo } = useNotification();
-  const { notifySessionRevoked, notifyAllSessionsRevoked } = useNotifications();
+  const { notifySessionRevoked } = useNotifications();
 
   const isDevelopment = useMemo(() => isDevelopmentEnv(), []);
 
@@ -92,10 +99,6 @@ const SecurityPage: React.FC = () => {
     if (is2FAEnabled) score += 30;
     if (effectivePasskeyEnabled) score += 20;
     score += 10;
-
-    console.log(
-      `🔐 [SecurityPage] Score calculado: ${score} (2FA: ${is2FAEnabled}, Passkey: ${effectivePasskeyEnabled})`
-    );
 
     return Math.min(score, 100);
   }, [is2FAEnabled, effectivePasskeyEnabled]);
@@ -194,7 +197,6 @@ const SecurityPage: React.FC = () => {
       if (data?.has_passkey) {
         setIsPasskeyEnabled(true);
       }
-      console.log('📊 [SecurityPage] Estadísticas de seguridad cargadas:', data);
     } catch (error) {
       console.error('Error loading security stats:', error);
     }
@@ -204,10 +206,9 @@ const SecurityPage: React.FC = () => {
     try {
       setIsLoading2FA(true);
       const status = await twoFactorService.getStatus();
-      console.log('🔐 [SecurityPage] Estado 2FA cargado:', status.enabled);
       setIs2FAEnabled(status.enabled);
     } catch (error) {
-      console.error('❌ [SecurityPage] Error loading 2FA status:', error);
+      console.error('Error loading 2FA status:', error);
       setIs2FAEnabled(false);
     } finally {
       setIsLoading2FA(false);
@@ -218,10 +219,9 @@ const SecurityPage: React.FC = () => {
     try {
       setIsLoadingPasskey(true);
       const status = await webauthnService.getPasskeyStatus();
-      console.log('🔐 [SecurityPage] Estado Passkey cargado:', status.enabled);
       setIsPasskeyEnabled((prev) => Boolean(status.enabled || prev));
     } catch (error) {
-      console.error('❌ [SecurityPage] Error loading Passkey status:', error);
+      console.error('Error loading Passkey status:', error);
     } finally {
       setIsLoadingPasskey(false);
     }
@@ -237,17 +237,31 @@ const SecurityPage: React.FC = () => {
 
   const handleRevokeSession = useCallback(
     async (sessionId: string) => {
-      if (!window.confirm('¿Cerrar sesión en este dispositivo?')) return;
+      const targetSession = sessions.find((s) => s.id === sessionId);
+      const isCurrent = Boolean(targetSession?.is_current);
+
+      const confirmMessage = isCurrent
+        ? '¿Cerrar tu sesión actual? Serás redirigido al inicio de sesión.'
+        : '¿Cerrar sesión en este dispositivo?';
+
+      if (!window.confirm(confirmMessage)) return;
 
       setRevokingSession(sessionId);
       try {
-        const session = sessions.find((s) => s.id === sessionId);
         await sessionService.revokeSession(sessionId);
-        await loadSessions();
-        notifySessionRevoked(session?.device_name, false);
+        notifySessionRevoked(targetSession?.device_name, isCurrent);
+
+        if (isCurrent) {
+          showInfo('Sesión cerrada', 'Has cerrado tu sesión actual.');
+          await logout();
+          navigate('/login', { replace: true });
+          return;
+        }
+
+        await Promise.all([loadSessions(), loadSecurityStats()]);
         showSuccess(
           'Sesión cerrada',
-          `Se ha cerrado la sesión en ${session?.device_name || 'el dispositivo'}`
+          `Se ha cerrado la sesión en ${targetSession?.device_name || 'el dispositivo'}`
         );
       } catch (error) {
         console.error('Error revoking session:', error);
@@ -258,53 +272,67 @@ const SecurityPage: React.FC = () => {
         setRevokingSession(null);
       }
     },
-    [sessions, loadSessions, notifySessionRevoked, showSuccess, showError]
+    [
+      sessions,
+      loadSessions,
+      loadSecurityStats,
+      notifySessionRevoked,
+      showSuccess,
+      showError,
+      showInfo,
+      logout,
+      navigate,
+    ]
   );
 
-  const handleRevokeAllSessions = useCallback(async () => {
-    console.log('🔴 [SecurityPage] Abriendo modal de confirmación');
+  const handleRevokeAllSessions = useCallback(() => {
     setShowRevokeAllConfirm(true);
   }, []);
 
   const executeRevokeAllSessions = useCallback(async () => {
-    console.log('✅ Usuario confirmó, procediendo a cerrar sesiones...');
     setShowRevokeAllConfirm(false);
     setRevokingAll(true);
 
     try {
-      console.log('🔴 Llamando a sessionService.revokeAllSessions()...');
-      const result = await sessionService.revokeAllSessions();
-      console.log('✅ Respuesta del servicio:', result);
+      const serviceWithBulk = sessionService as SessionServiceWithBulkOptions;
+      const result =
+        typeof serviceWithBulk.revokeAllSessionsIncludingCurrent === 'function'
+          ? await serviceWithBulk.revokeAllSessionsIncludingCurrent(true, true)
+          : await sessionService.revokeAllSessions();
 
-      const sessionsCount = sessions.length;
-      notifyAllSessionsRevoked(sessionsCount);
+      const revokedCount = result?.revoked_count ?? sessions.length;
+
       showWarning(
         'Sesiones cerradas',
-        `Se han cerrado ${sessionsCount} sesiones activas. Serás redirigido al login.`
+        `Se cerraron ${revokedCount} ${
+          revokedCount === 1 ? 'sesión activa' : 'sesiones activas'
+        } y se limpió el historial. Serás redirigido al login.`
       );
 
-      console.log('🔴 Redirigiendo al login en 2 segundos...');
-      setTimeout(() => {
-        logout();
-        navigate('/login');
-      }, 2000);
+      setTimeout(async () => {
+        await logout();
+        navigate('/login', { replace: true });
+      }, 1200);
     } catch (error) {
-      console.error('❌ Error revoking all sessions:', error);
+      console.error('Error revoking all sessions:', error);
       setErrorSessions('Error al cerrar todas las sesiones');
       showError('Error', 'No se pudieron cerrar todas las sesiones');
       setTimeout(() => setErrorSessions(null), 3000);
     } finally {
       setRevokingAll(false);
     }
-  }, [sessions.length, notifyAllSessionsRevoked, showWarning, showError, logout, navigate]);
+  }, [sessions.length, showWarning, showError, logout, navigate]);
 
   const handleLogout = useCallback(async () => {
     setIsLoggingOut(true);
-    await logout();
-    navigate('/login');
-    setIsLoggingOut(false);
-    setShowLogoutModal(false);
-    showInfo('Sesión cerrada', 'Has cerrado sesión correctamente');
+    try {
+      await logout();
+      setShowLogoutModal(false);
+      navigate('/login', { replace: true });
+      showInfo('Sesión cerrada', 'Has cerrado sesión correctamente');
+    } finally {
+      setIsLoggingOut(false);
+    }
   }, [logout, navigate, showInfo]);
 
   const handleDeleteAccount = useCallback(() => {
@@ -313,13 +341,11 @@ const SecurityPage: React.FC = () => {
   }, []);
 
   const handleNavigateTo2FA = useCallback(() => {
-    console.log('🔐 [SecurityPage] Navegando a /two-factor');
     navigate('/two-factor');
   }, [navigate]);
 
   const handle2FAStatusChange = useCallback(
     (enabled: boolean) => {
-      console.log('🔄 [SecurityPage] Estado 2FA actualizado desde AuthTab:', enabled);
       setIs2FAEnabled(enabled);
       loadSecurityStats();
     },
@@ -327,16 +353,15 @@ const SecurityPage: React.FC = () => {
   );
 
   const handlePasskeyStatusChange = useCallback((enabled: boolean) => {
-    console.log('🔄 [SecurityPage] Estado Passkey actualizado:', enabled);
     setIsPasskeyEnabled(enabled);
   }, []);
 
   const handleActiveSessionRevokeSuccess = useCallback(() => {
-    console.log('✅ [SecurityPage] Sesiones revocadas desde el modal');
     loadSessions();
+    loadSecurityStats();
     closeActiveSessionWarning();
     showSuccess('Sesiones cerradas', 'Se cerraron las sesiones en otros dispositivos');
-  }, [loadSessions, closeActiveSessionWarning, showSuccess]);
+  }, [loadSessions, loadSecurityStats, closeActiveSessionWarning, showSuccess]);
 
   useEffect(() => {
     const loadInitialData = async () => {
@@ -362,12 +387,10 @@ const SecurityPage: React.FC = () => {
 
   useEffect(() => {
     const handle2FAChange = () => {
-      console.log('🔄 [SecurityPage] Evento 2FA detectado, refrescando estado...');
       refresh2FAStatus();
     };
 
     window.addEventListener('2fa-status-changed', handle2FAChange);
-
     return () => {
       window.removeEventListener('2fa-status-changed', handle2FAChange);
     };
@@ -375,12 +398,10 @@ const SecurityPage: React.FC = () => {
 
   useEffect(() => {
     const handlePasskeyChange = () => {
-      console.log('🔄 [SecurityPage] Evento Passkey detectado, refrescando estado...');
       refreshPasskeyStatus();
     };
 
     window.addEventListener('passkey-status-changed', handlePasskeyChange);
-
     return () => {
       window.removeEventListener('passkey-status-changed', handlePasskeyChange);
     };
@@ -480,6 +501,7 @@ const SecurityPage: React.FC = () => {
         >
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => navigate(-1)}
               className="p-2 rounded-lg transition-colors hover:bg-white/10"
               style={{ color: colors.textSecondary }}
@@ -560,7 +582,7 @@ const SecurityPage: React.FC = () => {
                 </h2>
                 <p className="text-sm mb-4" style={{ color: colors.textSecondary }}>
                   Esta acción cerrará tu sesión en <strong>{sessions.length}</strong>{' '}
-                  dispositivo{sessions.length !== 1 ? 's' : ''}.
+                  dispositivo{sessions.length !== 1 ? 's' : ''} y limpiará el historial.
                   {hasCurrentSession && ' También se cerrará tu sesión actual.'}
                 </p>
                 <p className="text-xs mb-6" style={{ color: colors.warning }}>
@@ -569,6 +591,7 @@ const SecurityPage: React.FC = () => {
                 </p>
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => setShowRevokeAllConfirm(false)}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors"
                     style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
@@ -576,6 +599,7 @@ const SecurityPage: React.FC = () => {
                     Cancelar
                   </button>
                   <button
+                    type="button"
                     onClick={executeRevokeAllSessions}
                     disabled={revokingAll}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
@@ -623,6 +647,7 @@ const SecurityPage: React.FC = () => {
                 </p>
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => setShowLogoutModal(false)}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors"
                     style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
@@ -630,6 +655,7 @@ const SecurityPage: React.FC = () => {
                     Cancelar
                   </button>
                   <button
+                    type="button"
                     onClick={handleLogout}
                     disabled={isLoggingOut}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
@@ -682,6 +708,7 @@ const SecurityPage: React.FC = () => {
                 </p>
                 <div className="flex gap-3">
                   <button
+                    type="button"
                     onClick={() => setShowDeleteAccountModal(false)}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors"
                     style={{ border: `1px solid ${colors.border}`, color: colors.textSecondary }}
@@ -689,6 +716,7 @@ const SecurityPage: React.FC = () => {
                     Cancelar
                   </button>
                   <button
+                    type="button"
                     onClick={handleDeleteAccount}
                     className="flex-1 px-4 py-2 rounded-lg transition-colors"
                     style={{ backgroundColor: `${colors.error}20`, color: colors.error }}
