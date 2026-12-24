@@ -71,13 +71,14 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // Solo limpiar si no es una petición de login o registro
+      // Solo limpiar si no es una petición de login, registro o eliminación de cuenta
       const isAuthEndpoint =
         error.config?.url?.includes('/auth/login') ||
         error.config?.url?.includes('/auth/register') ||
         error.config?.url?.includes('/auth/login-otp-request') ||
         error.config?.url?.includes('/auth/login-with-otp') ||
-        error.config?.url?.includes('/auth/2fa/verify-login');
+        error.config?.url?.includes('/auth/2fa/verify-login') ||
+        error.config?.url?.includes('/auth/account');
 
       if (!isAuthEndpoint) {
         console.warn('⚠️ Sesión expirada, redirigiendo al login...');
